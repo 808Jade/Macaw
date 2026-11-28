@@ -75,12 +75,22 @@ namespace PhysicsRuntime {
     }
 
     /**
-     * @brief 단순 충돌 형상이나 삼각형 인덱스가 있는지 확인합니다.
+     * @brief 정적 바디의 높이 필드를 쿠킹할 샘플과 격자 설정을 보관합니다.
      */
-	bool PhysicsRuntime::UBodySetup::HasCollisionGeometry() const
-	{
-		return !mAggGeom.IsEmpty() || !mTriangleMeshIndices.empty();
-	}
+    void PhysicsRuntime::UBodySetup::SetHeightField(Uint32 CountX, Uint32 CountY, Core::TArray<std::uint16_t> Heights, Core::FLength CellSize, Core::FLength MaxHeight) {
+        mHeightFieldHeights = std::move(Heights);
+        mHeightFieldCountX = CountX;
+        mHeightFieldCountY = CountY;
+        mHeightFieldCellSize = CellSize;
+        mHeightFieldMaxHeight = MaxHeight;
+    }
+
+    /**
+     * @brief 바디 생성에 사용할 충돌 형상 데이터가 있는지 확인합니다.
+     */
+    bool PhysicsRuntime::UBodySetup::HasCollisionGeometry() const {
+        return !mAggGeom.IsEmpty() || !mTriangleMeshIndices.empty() || !mHeightFieldHeights.empty();
+    }
 
     /**
      * @brief 바디를 이루는 충돌 형상 묶음을 반환합니다.
@@ -181,8 +191,59 @@ namespace PhysicsRuntime {
             }
         }
 
-        // 삼각형 메시가 있을 때 정적 바디에 붙일 충돌 형상을 만듭니다.
-        if (mTriangleMeshIndices.empty() || Actor.getType() != physx::PxActorType::eRIGID_STATIC) {
+        if (Actor.getType() != physx::PxActorType::eRIGID_STATIC) {
+            return Attached;
+        }
+
+        if (mHeightFieldCountX >= 2 && mHeightFieldCountY >= 2 &&
+            static_cast<Uint64>(mHeightFieldCountX) * mHeightFieldCountY == mHeightFieldHeights.size() &&
+            Scale.x > 0.0f && Scale.y > 0.0f && Scale.z > 0.0f) {
+            constexpr int HeightBias{32768};
+            const float CellSizeX{mHeightFieldCellSize.GetBase() * Scale.x};
+            const float CellSizeY{mHeightFieldCellSize.GetBase() * Scale.y};
+            const bool Flat{mHeightFieldMaxHeight.GetBase() == 0.0f};
+            // 평평한 지형도 PhysX에는 양수 스케일을 주고, 모든 샘플과 높이 오프셋을 0으로 둡니다.
+            const float HeightScale{Flat ? 1.0f : (mHeightFieldMaxHeight.GetBase() / 65535.0f) * Scale.z};
+            const float HeightOffset{Flat ? 0.0f : HeightBias * HeightScale};
+            Core::TArray<physx::PxHeightFieldSample> Samples(mHeightFieldHeights.size());
+
+            for (Index_t Index{}; Index < Samples.size(); ++Index) {
+                auto& Sample{Samples[Index]};
+                Sample.height = Flat ? physx::PxI16{} : static_cast<physx::PxI16>(static_cast<int>(mHeightFieldHeights[Index]) - HeightBias);
+                Sample.materialIndex0 = 0;
+                Sample.materialIndex1 = 0;
+                Sample.setTessFlag();
+            }
+
+            physx::PxHeightFieldDesc Desc{};
+            Desc.nbRows = mHeightFieldCountY;
+            Desc.nbColumns = mHeightFieldCountX;
+            Desc.samples.data = Samples.data();
+            Desc.samples.stride = sizeof(physx::PxHeightFieldSample);
+
+            const std::unique_ptr<physx::PxHeightField, PhysicsRuntime::FPhysXRelease> HeightField{
+                Runtime.GetCooking()->createHeightField(Desc, Runtime.GetPhysics()->getPhysicsInsertionCallback())
+            };
+            const physx::PxHeightFieldGeometry Geometry{HeightField.get(), {}, HeightScale, CellSizeY, CellSizeX};
+
+            // PhysX의 행, 열, 높이를 각각 엔진 로컬 Y, X, Z에 맞추고 격자를 가운데에 놓습니다.
+            const physx::PxTransform LocalPose{
+                physx::PxVec3{
+                    -0.5f * CellSizeX * static_cast<float>(mHeightFieldCountX - 1),
+                    -0.5f * CellSizeY * static_cast<float>(mHeightFieldCountY - 1),
+                    HeightOffset
+                },
+                physx::PxQuat{0.5f, 0.5f, 0.5f, 0.5f}
+            };
+
+            if (Geometry.isValid() && AttachShape(Actor, Geometry, LocalPose, *Material)) {
+                return Attached + 1;
+            }
+
+            MACAW_LOG(LogPhysics, Warning, "Could not attach height field collision for body setup '{}'.", GetName());
+        }
+
+        if (mTriangleMeshIndices.empty()) {
             return Attached;
         }
 

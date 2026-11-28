@@ -20,6 +20,7 @@
 #include "PhysicsRuntime/UBodySetup.h"
 #include "RenderCore/Shader/UShader.h"
 
+#include <cstdint>
 #include <utility>
 
 namespace Engine {
@@ -265,6 +266,19 @@ namespace Engine {
 
         const Asset::FMeshData& Data{Mesh->GetMeshData()};
         mLandscapeBodySetup->SetTriangleMesh(Data.GetPositions(), Data.GetIndices());
+
+        const Uint32 CountX{Heightmap.GetWidth()};
+        const Uint32 CountY{Heightmap.GetHeight()};
+        Core::TArray<std::uint16_t> Heights{};
+        Heights.reserve(static_cast<std::size_t>(CountX) * CountY);
+
+        for (Uint32 Y{}; Y < CountY; ++Y) {
+            for (Uint32 X{}; X < CountX; ++X) {
+                Heights.push_back(Heightmap.GetValue(X, Y));
+            }
+        }
+
+        mLandscapeBodySetup->SetHeightField(CountX, CountY, std::move(Heights), mCellSize, mMaxHeight);
 
         return true;
     }

@@ -28,9 +28,10 @@ namespace Asset {
 namespace Engine {
 
     /**
-     * @brief PNG 하이트맵(16bit 회색조 권장, 8bit도 허용)에서 지형 메시 하나를 만들어 소유하는 컴포넌트입니다.
-     * @details 하이트맵 경로와 크기 설정만 저장하며, 메시는 월드에 에셋 관리자가 연결되면 다시 만듭니다.
-     *          정적 충돌 형상은 지형 메시의 정점과 인덱스로 만듭니다.
+     * @brief 8비트 또는 16비트 PNG 하이트맵에서 지형 메시와 정적 충돌 셋업을 만드는 컴포넌트입니다.
+     * @details 하이트맵 경로와 크기 설정을 저장하며, 월드에 에셋 관리자가 연결되면 메시와 충돌 셋업을 다시 만듭니다.
+     *          정적 충돌에는 원본 높이 샘플로 만든 높이 필드를 우선 사용합니다.
+     *          높이 필드를 붙일 수 없으면 지형 메시의 정점과 인덱스로 만든 삼각형 메시를 사용합니다.
      * @ingroup Engine
      */
     UCLASS()
@@ -471,7 +472,7 @@ namespace Engine {
         std::unique_ptr<Asset::UStaticMesh> mLandscapeMesh{};
 
         /**
-         * @brief 지형 메시의 정점과 인덱스로 만든 정적 충돌 셋업입니다.
+         * @brief 높이 필드의 원본 샘플과 대체 삼각형 메시 데이터를 보관하는 정적 충돌 셋업입니다.
          */
         std::unique_ptr<PhysicsRuntime::UBodySetup> mLandscapeBodySetup{};
 
