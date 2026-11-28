@@ -9,13 +9,18 @@
 #include "Core/Stats.h"
 #include "Editor/FEditorViewport.h"
 #include "Engine/EPrimitiveType.h"
+#include "Engine/Navigation/FNavGeometryCollector.h"
+#include "Engine/Navigation/FNavMeshBuilder.h"
+#include "Engine/UWorld.h"
 #include "RenderCore/IRendererModule.h"
 
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <chrono>
 #include <optional>
 #include <sstream>
+#include <string>
 #include <type_traits>
 #include <utility>
 
@@ -115,6 +120,15 @@ namespace Editor {
             } else {
                 AddLog("Expected plane, cube or sphere.");
             }
+        }});
+        mConsoleCommands.Register({"navmesh", {}, {}, [this](const Editor::FConsoleInvocation& Invocation) {
+            if (!Invocation.mArguments.empty()) {
+                AddLog(MakeUsage(Invocation));
+
+                return;
+            }
+
+            BuildNavMesh();
         }});
 
         mConsoleCommands.Register({"Reload Shader", {}, {}, [this](const Editor::FConsoleInvocation& Invocation) {
@@ -451,6 +465,33 @@ namespace Editor {
      */
     Core::TArray<Core::FString> Editor::FEditorContext::GetConsoleSuggestions(std::string_view Input) const {
         return mConsoleCommands.GetSuggestions(Input);
+    }
+
+    /**
+     * @brief 현재 월드의 형상으로 내비메시를 빌드합니다.
+     */
+    void Editor::FEditorContext::BuildNavMesh() {
+        const Engine::UWorld* World{GetWorld()};
+
+        if (World == nullptr) {
+            AddLog("navmesh: there is no world.");
+
+            return;
+        }
+
+        const auto Start{std::chrono::steady_clock::now()};
+        const Engine::FNavGeometry Geometry{Engine::FNavGeometryCollector::Collect(*World)};
+        Core::FString Error{};
+
+        if (!Engine::FNavMeshBuilder::Build(Geometry, Engine::FNavMeshBuildSettings{}, mNavMesh, Error)) {
+            AddLog("navmesh: build failed. " + Error + " (" + std::to_string(Geometry.mIndices.size() / 3) + " triangles)");
+
+            return;
+        }
+
+        const auto Elapsed{std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - Start)};
+
+        AddLog("navmesh: " + std::to_string(Geometry.mIndices.size() / 3) + " triangles -> " + std::to_string(mNavMesh.GetPolygonCount()) + " polygons in " + std::to_string(Elapsed.count()) + " ms.");
     }
 
     /**

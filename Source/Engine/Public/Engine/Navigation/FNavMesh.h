@@ -1,0 +1,99 @@
+/**
+ * @file FNavMesh.h
+ * @brief 빌드한 Detour 내비메시를 소유합니다.
+ * @ingroup Engine
+ */
+
+#pragma once
+
+#include "Core/Types.h"
+
+#include <memory>
+
+class dtNavMesh;
+
+namespace Engine {
+
+    /**
+     * @brief 타일 하나로 이루어진 dtNavMesh의 소유자입니다.
+     * @details 내부 좌표는 Recast의 Y-up이며, 엔진 좌표 (x, y, z)는 (x, z, y)에 대응합니다.
+     * @ingroup Engine
+     */
+    class FNavMesh {
+    public:
+        /**
+         * @brief 걸을 수 있는 폴리곤에 지정하는 플래그입니다. 경로 질의의 포함 플래그에 있어야 합니다.
+         */
+        static constexpr unsigned short WalkableFlag{1};
+
+    public:
+        /**
+         * @brief 비어 있는 내비메시를 구성합니다.
+         */
+        FNavMesh();
+
+        /**
+         * @brief 소유한 내비메시를 해제합니다.
+         */
+        ~FNavMesh();
+
+        /**
+         * @brief 소유권을 옮겨 구성합니다.
+         */
+        FNavMesh(FNavMesh&&) noexcept;
+
+        /**
+         * @brief 소유권을 옮겨 대입합니다.
+         */
+        FNavMesh& operator=(FNavMesh&&) noexcept;
+
+        FNavMesh(const FNavMesh&) = delete;
+        FNavMesh& operator=(const FNavMesh&) = delete;
+
+    public:
+        /**
+         * @brief dtCreateNavMeshData가 만든 타일 데이터로 내비메시를 교체합니다.
+         * @param Data dtAlloc으로 할당한 데이터이며, 성공 여부와 관계없이 소유권을 가져갑니다.
+         * @param DataSize 데이터의 바이트 크기입니다.
+         * @param Error 실패한 이유입니다.
+         * @return 성공하면 true입니다. 실패하면 기존 내비메시를 유지합니다.
+         */
+        bool SetTileData(unsigned char* Data, int DataSize, Core::FString& Error);
+
+        /**
+         * @brief 내비메시가 있는지 반환합니다.
+         * @return 빌드한 내비메시가 있으면 true입니다.
+         */
+        bool IsValid() const;
+
+        /**
+         * @brief 전체 폴리곤 수를 반환합니다.
+         * @return 내비메시가 없으면 0입니다.
+         */
+        Uint32 GetPolygonCount() const;
+
+        /**
+         * @brief Detour 내비메시를 반환합니다.
+         * @return 비소유 주소이며, 없으면 nullptr입니다.
+         */
+        const dtNavMesh* GetDetourNavMesh() const;
+
+    private:
+        /**
+         * @brief Detour 할당자로 내비메시를 해제합니다.
+         */
+        struct FDeleter {
+            /**
+             * @brief 내비메시를 해제합니다.
+             */
+            void operator()(dtNavMesh* NavMesh) const;
+        };
+
+    private:
+        /**
+         * @brief 소유한 Detour 내비메시입니다.
+         */
+        std::unique_ptr<dtNavMesh, FDeleter> mNavMesh{};
+    };
+
+}

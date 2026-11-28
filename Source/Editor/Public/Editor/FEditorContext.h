@@ -14,6 +14,7 @@
 #include "CoreUObject/Reflection/FPropertyValue.h"
 #include "Engine/FWorldHandle.h"
 #include "Engine/FEditorCameraState.h"
+#include "Engine/Navigation/FNavMesh.h"
 
 #include <filesystem>
 #include <functional>
@@ -872,6 +873,11 @@ namespace Editor {
         void ExecuteAllowTearing(const Editor::FConsoleInvocation& Invocation);
 
         /**
+         * @brief 현재 월드의 형상으로 내비메시를 빌드하고 결과를 콘솔에 남깁니다. 실패하면 기존 내비메시를 유지합니다.
+         */
+        void BuildNavMesh();
+
+        /**
          * @brief PIE 세션이 편집 잠금과 원본·복제 조회 상태를 관리하도록 접근을 허용합니다.
          */
         friend class FPlayInEditorSession;
@@ -962,6 +968,11 @@ namespace Editor {
          * @brief 월드의 소유권과 렌더러를 제공하는 엔진의 비소유 주소입니다.
          */
         Engine::UEngine* mEngine{};
+
+        /**
+         * @brief 마지막으로 빌드한 내비메시이며, 빌드하지 않았으면 비어 있습니다.
+         */
+        Engine::FNavMesh mNavMesh{};
 
         /**
          * @brief 격자 천 테스트의 시뮬레이션이며 꺼져 있으면 비어 있습니다.
