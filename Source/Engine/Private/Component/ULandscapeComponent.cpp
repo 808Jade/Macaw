@@ -17,6 +17,7 @@
 #include "Core/Literals/UnitLiterals.h"
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/UWorld.h"
+#include "PhysicsRuntime/UBodySetup.h"
 #include "RenderCore/Shader/UShader.h"
 
 #include <utility>
@@ -103,10 +104,12 @@ namespace Engine {
             mHasMesh = true;
         } else {
             mHasMesh = false;
+            mLandscapeBodySetup.reset();
         }
 
         mHeightmapPath = Path;
         MarkRenderStateDirty();
+        RecreatePhysicsState();
 
         return true;
     }
@@ -178,12 +181,25 @@ namespace Engine {
     }
 
     /**
+     * @brief 현재 지형 메시의 충돌 셋업을 반환합니다.
+     */
+    const PhysicsRuntime::UBodySetup* Engine::ULandscapeComponent::GetBodySetup() const {
+        return mHasMesh ? mLandscapeBodySetup.get() : nullptr;
+    }
+
+    /**
      * @brief 현재 설정으로 하이트맵을 읽어 지형 메시를 다시 만듭니다.
      */
     bool Engine::ULandscapeComponent::ResolveMesh() {
         ResolveSplatTextures();
         mHasMesh = !mHeightmapPath.empty() && BuildMesh(mHeightmapPath);
+
+        if (!mHasMesh) {
+            mLandscapeBodySetup.reset();
+        }
+
         MarkRenderStateDirty();
+        RecreatePhysicsState();
 
         return mHeightmapPath.empty() || mHasMesh;
     }
@@ -240,6 +256,15 @@ namespace Engine {
             NewMesh->SetOuter(this);
             mLandscapeMesh = std::move(NewMesh);
         }
+
+        if (mLandscapeBodySetup == nullptr) {
+            mLandscapeBodySetup = CoreUObject::NewObject<PhysicsRuntime::UBodySetup>();
+            mLandscapeBodySetup->SetName("LandscapeBodySetup");
+            mLandscapeBodySetup->SetOuter(this);
+        }
+
+        const Asset::FMeshData& Data{Mesh->GetMeshData()};
+        mLandscapeBodySetup->SetTriangleMesh(Data.GetPositions(), Data.GetIndices());
 
         return true;
     }

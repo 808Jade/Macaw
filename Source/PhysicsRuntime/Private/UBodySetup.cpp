@@ -66,6 +66,23 @@ namespace PhysicsRuntime {
     }
 
     /**
+     * @brief 정적 바디의 충돌 메시를 쿠킹할 정점과 인덱스를 보관합니다.
+     */
+    void PhysicsRuntime::UBodySetup::SetTriangleMesh(Core::TArray<FVector> Positions, Core::TArray<Uint32> Indices)
+    {
+        mTriangleMeshPositions = std::move(Positions);
+		mTriangleMeshIndices = std::move(Indices);
+    }
+
+    /**
+     * @brief 단순 충돌 형상이나 삼각형 인덱스가 있는지 확인합니다.
+     */
+	bool PhysicsRuntime::UBodySetup::HasCollisionGeometry() const
+	{
+		return !mAggGeom.IsEmpty() || !mTriangleMeshIndices.empty();
+	}
+
+    /**
      * @brief 바디를 이루는 충돌 형상 묶음을 반환합니다.
      */
     const PhysicsRuntime::FKAggregateGeom& PhysicsRuntime::UBodySetup::GetAggGeom() const {
@@ -162,6 +179,41 @@ namespace PhysicsRuntime {
             } else {
                 MACAW_LOG(LogPhysics, Warning, "Skipped invalid convex element {} of body setup '{}'.", Index, GetName());
             }
+        }
+
+        // 삼각형 메시가 있을 때 정적 바디에 붙일 충돌 형상을 만듭니다.
+        if (mTriangleMeshIndices.empty() || Actor.getType() != physx::PxActorType::eRIGID_STATIC) {
+            return Attached;
+        }
+
+        Core::TArray<physx::PxVec3> PxPositions{};
+        PxPositions.reserve(mTriangleMeshPositions.size());
+
+        for (const FVector& Position : mTriangleMeshPositions) {
+            PxPositions.push_back(PhysicsRuntime::ToPxVec3(Position));
+        }
+
+        physx::PxTriangleMeshDesc Desc{};
+        Desc.points.count = static_cast<physx::PxU32>(PxPositions.size());
+        Desc.points.stride = sizeof(physx::PxVec3);
+        Desc.points.data = PxPositions.data();
+        Desc.triangles.count = static_cast<physx::PxU32>(mTriangleMeshIndices.size() / 3);
+        Desc.triangles.stride = 3 * sizeof(Uint32);
+        Desc.triangles.data = mTriangleMeshIndices.data();
+
+        const std::unique_ptr<physx::PxTriangleMesh, PhysicsRuntime::FPhysXRelease> Mesh{
+            Runtime.GetCooking()->createTriangleMesh(
+                Desc, Runtime.GetPhysics()->getPhysicsInsertionCallback()
+            )
+        };
+
+        const physx::PxTriangleMeshGeometry Geometry{
+            Mesh.get(), physx::PxMeshScale{PhysicsRuntime::ToPxVec3(Scale)}
+        };
+
+        if (Geometry.isValid() &&
+            AttachShape(Actor, Geometry, physx::PxTransform{ physx::PxIdentity }, *Material)) {
+            ++Attached;
         }
 
         return Attached;
