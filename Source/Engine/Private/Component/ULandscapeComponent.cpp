@@ -185,6 +185,15 @@ namespace Engine {
             return false;
         }
 
+        // 거부하지 않고 읽되, 품질이 낮을 수 있는 입력은 경고합니다.
+        if (Heightmap.GetSourceBitDepth() < 16) {
+            Core::ErrorHandler::Report("Landscape", "The heightmap '" + Path + "' is 8-bit; 16-bit is preferred. The terrain will show steps of MaxHeight / 255", Core::ErrorHandler::EErrorLevel::Warning);
+        }
+
+        if (Heightmap.GetSourceChannels() != 1) {
+            Core::ErrorHandler::Report("Landscape", "The heightmap '" + Path + "' is not single-channel grayscale; it was converted to luminance", Core::ErrorHandler::EErrorLevel::Warning);
+        }
+
         auto NewMesh{mLandscapeMesh == nullptr ? CoreUObject::NewObject<Asset::UStaticMesh>() : nullptr};
         Asset::UStaticMesh* Mesh{NewMesh != nullptr ? NewMesh.get() : mLandscapeMesh.get()};
 

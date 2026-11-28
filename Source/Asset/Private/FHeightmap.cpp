@@ -1,6 +1,6 @@
 /**
  * @file FHeightmap.cpp
- * @brief 16bit 흑백 PNG 하이트맵 읽기의 구현입니다.
+ * @brief PNG 하이트맵 읽기의 구현입니다. 16bit 회색조를 권장하며 8bit와 다채널 PNG도 읽습니다.
  * @ingroup Asset
  */
 
@@ -26,7 +26,7 @@
 namespace Asset {
 
     /**
-     * @brief 16bit 흑백 PNG 파일을 읽어 높이 배열을 교체합니다.
+     * @brief PNG 파일을 읽어 높이 배열을 교체합니다.
      */
     bool Asset::FHeightmap::LoadFromFile(const std::filesystem::path& Path, Core::FString& Error) {
         Error.clear();
@@ -61,19 +61,11 @@ namespace Asset {
             return false;
         }
 
-        // 8bit 이미지도 stbi_load_16이 16bit로 늘려 읽으므로 원본의 비트 수를 먼저 확인합니다.
-        if (stbi_is_16_bit_from_memory(Bytes.data(), Length) == 0) {
-            Error = "The heightmap must be a 16-bit PNG: " + Core::FilePath::ToUtf8(Path);
+        // 8bit 이미지는 stbi_load_16이 각 값 v를 (v << 8) | v = v × 257로 늘려 읽습니다(0→0, 255→65535). 늘리기 전의 비트 수는 호출자가 경고할 수 있도록 기록합니다.
+        const Uint32 SourceBitDepth{stbi_is_16_bit_from_memory(Bytes.data(), Length) != 0 ? 16u : 8u};
+        const Uint32 SourceChannels{static_cast<Uint32>(Channels)};
 
-            return false;
-        }
-
-        if (Channels != 1) {
-            Error = "The heightmap must be a single-channel grayscale PNG: " + Core::FilePath::ToUtf8(Path);
-
-            return false;
-        }
-
+        // 채널이 여러 개이면 1채널(휘도)로 바꿔 읽습니다. 회색조(R=G=B)는 값이 그대로 유지됩니다.
         const std::unique_ptr<stbi_us, decltype(&stbi_image_free)> Pixels{stbi_load_16_from_memory(Bytes.data(), Length, &Width, &Height, &Channels, 1), &stbi_image_free};
 
         if (Pixels == nullptr) {
@@ -87,9 +79,25 @@ namespace Asset {
 
         mWidth = static_cast<Uint32>(Width);
         mHeight = static_cast<Uint32>(Height);
+        mSourceBitDepth = SourceBitDepth;
+        mSourceChannels = SourceChannels;
         mValues = std::move(Values);
 
         return true;
+    }
+
+    /**
+     * @brief 원본 파일의 채널당 비트 수를 반환합니다.
+     */
+    Uint32 Asset::FHeightmap::GetSourceBitDepth() const {
+        return mSourceBitDepth;
+    }
+
+    /**
+     * @brief 원본 파일의 채널 수를 반환합니다.
+     */
+    Uint32 Asset::FHeightmap::GetSourceChannels() const {
+        return mSourceChannels;
     }
 
     /**
