@@ -539,6 +539,7 @@ namespace Editor {
         mContext->DrawClothGridTest(mDrawInterface, mLineThickness);
         mContext->DrawClothAssetTest(mDrawInterface, mLineThickness);
         mContext->DrawClothSimTest(mDrawInterface, mLineThickness);
+        mContext->DrawViewportOverlays(mDrawInterface, mLineThickness);
 
         // 켜져 있으면 월드의 스켈레탈 메시 컴포넌트마다 마지막 천 결과를 그립니다.
         if (mContext->IsClothDebugDrawEnabled() && World->GetPersistentLevel() != nullptr) {

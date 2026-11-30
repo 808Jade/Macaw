@@ -11,6 +11,7 @@
 #include "FEditorSettings.h"
 #include "FEditorShell.h"
 #include "FAssetImportController.h"
+#include "FNewLandscapeController.h"
 #include "FContentBrowserWidget.h"
 #include "FAssetEditorManager.h"
 #include "Editor/FEditorContext.h"
@@ -66,6 +67,7 @@ bool FLevelEditorToolkit::Initialize(RenderCore::IRendererModule* Renderer, Plat
     mCommands = std::make_unique<FEditorCommands>(mContext, mPlaySession, mViewportLayout, Platform, mMessages);
     mAssetEditors = std::make_unique<FAssetEditorManager>(mContext, Platform, *mAssetCatalog, *mThumbnails, *mWorkspace, *mCommands, mMessages);
     mImports = std::make_unique<FAssetImportController>(mContext, Platform);
+    mNewLandscape = std::make_unique<FNewLandscapeController>(mContext, Platform, *mAssetCatalog, *mThumbnails);
     RegisterTabs();
     mDrawers = std::make_unique<FEditorDrawerManager>(mTabs, mUIScale, *mWorkspace);
     mDrawers->RegisterDrawer("Content", "Content Drawer", 380.0f);
@@ -104,6 +106,7 @@ void FLevelEditorToolkit::RegisterTabs() {
     ViewportTab->SetAutoHideTabBar(true);
 
     mTabs.RegisterWidget("PlaceActors", "Place Actors", mPlaceActorsWidget, EEditorDockRegion::Left, EEditorTabRole::Panel, false);
+    mTabs.RegisterWidget("NewLandscape", "New Landscape", *mNewLandscape, EEditorDockRegion::Left, EEditorTabRole::Panel, true);
     mTabs.RegisterWidget("Outliner", "Outliner", mOutlinerWidget, EEditorDockRegion::Outliner, EEditorTabRole::Panel, false, "Outliner###World Outliner");
     mTabs.RegisterWidget("Details", "Details", mDetailsWidget, EEditorDockRegion::Details, EEditorTabRole::Panel, false);
     mTabs.RegisterWidget("Console", "Output Log", mConsoleWidget, EEditorDockRegion::Bottom, EEditorTabRole::Drawer, true, "Output Log###Console");
@@ -122,6 +125,7 @@ void FLevelEditorToolkit::RegisterTabs() {
     mTabs.FindTab("AnimGraph")->SetIcon(EEditorIcon::Component);
     mTabs.FindTab("Content")->SetIcon(EEditorIcon::Folder);
     mTabs.SetDefaultVisible("PlaceActors", false);
+    mTabs.SetDefaultVisible("NewLandscape", false);
     mTabs.SetDefaultVisible("Sequencer", false);
     mTabs.SetDefaultVisible("AnimGraph", false);
 }
@@ -173,6 +177,22 @@ void FLevelEditorToolkit::ConnectServices() {
     });
     mImports->SetImportedHandler([this](const std::filesystem::path& Path, Uint32 Count, const Core::FString& Error) {
         mBrowser->OnImported(Path, Count, Error);
+    });
+    mContext->SetNewLandscapeOpener([this](const FTransform& Placement) {
+        mNewLandscape->Open(Placement);
+        mTabs.TryInvokeTab("NewLandscape");
+    });
+    mNewLandscape->SetContentChangedHandler([this]() {
+        mBrowser->MarkRefresh();
+    });
+    mNewLandscape->SetCloseHandler([this]() {
+        mTabs.SetVisible("NewLandscape", false);
+    });
+    mContext->SetViewportOverlayDrawer([this](Engine::FPrimitiveDrawInterface& DrawInterface, float Thickness) {
+        // 새 랜드스케이프 패널이 보이는 동안 만들어질 지형을 미리 그립니다.
+        if (mTabs.IsVisible("NewLandscape")) {
+            mNewLandscape->DrawPreview(DrawInterface, Thickness);
+        }
     });
     mDetailsWidget.SetAssetServices(mAssetCatalog.get(), mThumbnails.get());
     mDetailsWidget.SetAssetNavigation([this]() {
@@ -272,6 +292,8 @@ void FLevelEditorToolkit::Shutdown() {
     mViewport->SetPlayInputCaptureHandlers({}, {});
     mContext->SetSceneSavedHandler({});
     mContext->SetSequencerOpener({});
+    mContext->SetNewLandscapeOpener({});
+    mContext->SetViewportOverlayDrawer({});
     EditorStyle::SetAssetBrowseHandler({});
     mDetailsWidget.SetAnimGraphOpener({});
     mDetailsWidget.SetAssetServices(nullptr, nullptr);
@@ -293,6 +315,7 @@ void FLevelEditorToolkit::Shutdown() {
     mTabs.Clear();
     mBrowser = nullptr;
     mAssetEditors.reset();
+    mNewLandscape.reset();
     mImports.reset();
     mCommands.reset();
     mWorkspace.reset();

@@ -24,12 +24,12 @@ namespace Engine {
     using namespace Core::Literals;
 
     /**
-     * @brief 간격 1m, 최대 높이 20m, 64쿼드 섹션, 컴포넌트당 1×1 섹션, 컴포넌트 1개이고 하이트맵이 없는 지형 액터를 구성합니다.
+     * @brief 간격 1m, 최대 높이 512m(언리얼 기본 스케일 Z 100과 같은 범위), 64쿼드 섹션, 컴포넌트당 1×1 섹션, 컴포넌트 1개이고 하이트맵이 없는 지형 액터를 구성합니다.
      */
     Engine::ALandscape::ALandscape()
         : mSubsectionSizeQuads{Asset::LandscapeDataAccess::DefaultSubsectionSizeQuads},
           mCellSize{1_m},
-          mMaxHeight{20_m} {
+          mMaxHeight{512_m} {
     }
 
     /**
