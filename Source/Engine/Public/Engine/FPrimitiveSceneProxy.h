@@ -141,6 +141,12 @@ namespace Engine {
         bool mReceivesDecals{true};
 
         /**
+         * @brief LandscapeComponent 하나를 그리는 프리미티브인지 나타냅니다.
+         * @details 언리얼 FLandscapeComponentSceneProxy에 대응하는 구분이며, 렌더러가 LandscapeComponent의 컬링·드로 통계를 따로 셀 때 사용합니다.
+         */
+        bool mLandscapeComponent{};
+
+        /**
          * @brief 파티클 컴포넌트가 매 Tick 만든 그리기 데이터이며 파티클이 아니면 비어 있습니다.
          */
         std::shared_ptr<const Engine::FParticleRenderData> mParticles{};

@@ -14,6 +14,7 @@
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/ALandscape.h"
+#include "Engine/FPrimitiveSceneProxy.h"
 
 #include <utility>
 
@@ -123,6 +124,16 @@ namespace Engine {
     bool Engine::ULandscapeComponent::ShouldCreateRenderState() const {
         // 메시 없는 프록시는 렌더러가 기본 프리미티브로 대신 그리므로 만들지 않습니다.
         return mHasMesh;
+    }
+
+    /**
+     * @brief 메시 컴포넌트의 프록시에 LandscapeComponent 표시를 더해 만듭니다.
+     */
+    Engine::FPrimitiveSceneProxy Engine::ULandscapeComponent::CreateSceneProxy() const {
+        Engine::FPrimitiveSceneProxy Proxy{Engine::UMeshComponent::CreateSceneProxy()};
+        Proxy.mLandscapeComponent = true;
+
+        return Proxy;
     }
 
     /**

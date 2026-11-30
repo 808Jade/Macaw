@@ -56,6 +56,7 @@
 #include <dxgi1_5.h>
 #include <algorithm>
 #include <span>
+#include <unordered_set>
 #include <cmath>
 #include <cctype>
 
@@ -1698,6 +1699,29 @@ namespace Renderer {
 
             (OpaquePass ? mStats.mDrawCalls : mStats.mShadowDrawCalls) += DrawCalls;
             mStats.mVisiblePrimitives += OpaquePass ? Primitives : 0u;
+
+            // 프러스텀 컬링이 LandscapeComponent를 실제로 빼는지 숫자로 확인할 수 있도록, 카메라 패스에서만 전체·그린 수를 셉니다.
+            if (OpaquePass) {
+                Uint32 LandscapeComponents{};
+                Uint32 LandscapeDrawCalls{};
+                std::unordered_set<const Renderer::FScenePrimitive*> DrawnComponents{};
+
+                for (const Renderer::FScenePrimitive& Primitive : Scene.GetPrimitives()) {
+                    LandscapeComponents += Primitive.mProxy.mLandscapeComponent ? 1u : 0u;
+                }
+
+                // LandscapeComponent는 메시가 서로 달라 인스턴스로 묶이지 않으므로 드로 명령 하나가 드로 호출 하나입니다.
+                for (const Renderer::FMeshDrawCommand& Command : Commands) {
+                    if (Command.mPrimitive != nullptr && Command.mPrimitive->mProxy.mLandscapeComponent) {
+                        DrawnComponents.insert(Command.mPrimitive);
+                        ++LandscapeDrawCalls;
+                    }
+                }
+
+                Renderer::RendererStats::LandscapeComponents.Add(static_cast<double>(LandscapeComponents));
+                Renderer::RendererStats::LandscapeDrawnComponents.Add(static_cast<double>(DrawnComponents.size()));
+                Renderer::RendererStats::LandscapeDrawCalls.Add(static_cast<double>(LandscapeDrawCalls));
+            }
         }
 
         if (OpaquePass) {

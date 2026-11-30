@@ -104,6 +104,13 @@ namespace Engine {
          */
         bool ShouldCreateRenderState() const override;
 
+        /**
+         * @brief 메시 컴포넌트의 프록시에 LandscapeComponent 표시를 더해 만듭니다.
+         * @details 언리얼 FLandscapeComponentSceneProxy처럼 렌더러가 LandscapeComponent를 구분해 컬링·드로 통계를 셀 수 있게 합니다.
+         * @return 현재 상태를 담은 프록시입니다.
+         */
+        Engine::FPrimitiveSceneProxy CreateSceneProxy() const override;
+
     private:
         /**
          * @brief 소유 ALandscape에서 하이트맵과 설정을 읽어 컴포넌트 메시를 만듭니다.
