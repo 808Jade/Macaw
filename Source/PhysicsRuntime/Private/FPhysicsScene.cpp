@@ -157,6 +157,7 @@ namespace PhysicsRuntime {
         mContacts.clear();
         mDisabledPairs.clear();
         mVehicleManager.reset();
+        mControllerManager.reset();
         mScene.reset();
         mRuntime = nullptr;
     }
@@ -170,6 +171,33 @@ namespace PhysicsRuntime {
 
     PhysicsRuntime::FVehicleManager* PhysicsRuntime::FPhysicsScene::GetVehicleManager() const {
         return mVehicleManager.get();
+    }
+
+    physx::PxControllerManager* PhysicsRuntime::FPhysicsScene::GetOrCreateControllerManager() {
+        if (mControllerManager == nullptr && mScene != nullptr) {
+            mControllerManager.reset(PxCreateControllerManager(*mScene));
+        }
+
+        return mControllerManager.get();
+    }
+
+    physx::PxCapsuleController* PhysicsRuntime::FPhysicsScene::CreateCapsuleController(const FVector& Center, Core::FLength Radius, Core::FLength HalfHeight) {
+        if (mRuntime == nullptr || !Center.IsFinite() || !Radius.IsFinite() || !HalfHeight.IsFinite()) {
+            return nullptr;
+        }
+
+        physx::PxCapsuleControllerDesc Desc{};
+        Desc.position = physx::PxExtendedVec3{Center.x, Center.y, Center.z};
+        Desc.upDirection = physx::PxVec3{0.0f, 0.0f, 1.0f};
+        Desc.radius = Radius.GetBase();
+        Desc.height = 2.0f * (HalfHeight - Radius).GetBase();
+        Desc.material = mRuntime->GetDefaultMaterial();
+        if (!Desc.isValid()) {
+            return nullptr;
+        }
+
+        physx::PxControllerManager* Manager{GetOrCreateControllerManager()};
+        return Manager != nullptr ? static_cast<physx::PxCapsuleController*>(Manager->createController(Desc)) : nullptr;
     }
 
     /**

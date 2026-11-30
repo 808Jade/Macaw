@@ -86,6 +86,15 @@ namespace PhysicsRuntime {
         /** @brief 이 장면의 차량 관리자이며, 초기화 전에는 nullptr입니다. */
         PhysicsRuntime::FVehicleManager* GetVehicleManager() const;
 
+        /** @brief 이 장면의 캐릭터 컨트롤러 관리자를 첫 요청 때 생성합니다. 장면이 없거나 생성에 실패하면 nullptr입니다. */
+        physx::PxControllerManager* GetOrCreateControllerManager();
+
+        /**
+         * @brief 월드 중심 좌표에 +Z 방향의 캡슐 컨트롤러를 만듭니다. HalfHeight는 양끝 반구를 포함합니다.
+         * @return 실패하면 nullptr입니다. 호출자는 장면 종료 전에 release()로 컨트롤러를 해제할 수 있습니다.
+         */
+        physx::PxCapsuleController* CreateCapsuleController(const FVector& Center, Core::FLength Radius, Core::FLength HalfHeight);
+
         /**
          * @brief 장면을 한 스텝 진행하고 결과를 받을 때까지 기다립니다.
          * @param[in] StepSeconds 진행할 시간(초)이며 양의 유한값이어야 합니다.
@@ -196,6 +205,8 @@ namespace PhysicsRuntime {
         std::unique_ptr<physx::PxScene, PhysicsRuntime::FPhysXRelease> mScene{};
 
         std::unique_ptr<PhysicsRuntime::FVehicleManager> mVehicleManager{};
+
+        std::unique_ptr<physx::PxControllerManager, PhysicsRuntime::FPhysXRelease> mControllerManager{};
 
         /**
          * @brief 장면과 바디가 SDK 객체를 빌리는 PhysX 런타임이며, 장면보다 오래 유지됩니다.
