@@ -127,11 +127,26 @@ namespace Engine {
     }
 
     /**
-     * @brief 메시 컴포넌트의 프록시에 LandscapeComponent 표시를 더해 만듭니다.
+     * @brief 메시 컴포넌트의 프록시에 컴포넌트 배치와 소유 ALandscape의 LOD 설정을 더해 만듭니다.
      */
     Engine::FPrimitiveSceneProxy Engine::ULandscapeComponent::CreateSceneProxy() const {
         Engine::FPrimitiveSceneProxy Proxy{Engine::UMeshComponent::CreateSceneProxy()};
-        Proxy.mLandscapeComponent = true;
+        Engine::FLandscapeSceneProxyData& Data{Proxy.mLandscape.emplace()};
+
+        Data.mSectionBaseX = mSectionBaseX;
+        Data.mSectionBaseY = mSectionBaseY;
+
+        // 소유 ALandscape가 없으면 메시도 없어 그려지지 않으므로 기본 LOD 설정을 그대로 둡니다.
+        if (const Engine::ALandscape* Landscape{GetLandscape()}; Landscape != nullptr) {
+            Data.mSubsectionSizeQuads = Landscape->GetSubsectionSizeQuads();
+            Data.mNumSubsections = Landscape->GetNumSubsections();
+            Data.mLOD0ScreenSize = Landscape->GetLOD0ScreenSize();
+            Data.mLOD0DistributionSetting = Landscape->GetLOD0DistributionSetting();
+            Data.mLODDistributionSetting = Landscape->GetLODDistributionSetting();
+            Data.mForcedLOD = Landscape->GetForcedLOD();
+            Data.mForcedLODCheckerboard = Landscape->GetForcedLODCheckerboard();
+            Data.mFreezeLOD = Landscape->GetFreezeLOD();
+        }
 
         return Proxy;
     }

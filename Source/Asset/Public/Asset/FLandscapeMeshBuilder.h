@@ -21,6 +21,32 @@ namespace Asset {
     class FLandscapeMeshBuilder {
     public:
         /**
+         * @brief 가장 큰 서브섹션(256쿼드)이 가지는 LOD 단계 수입니다.
+         * @details LOD마다 정점 간격이 2배가 되며, 서브섹션이 LandscapeDataAccess::MinSubsectionSizeQuads 쿼드가 될 때까지 내려갑니다. 256 → 128 → 64 → 32 → 16 → 8입니다.
+         */
+        static constexpr Uint32 MaxLODCount{6};
+
+        /**
+         * @brief 서브섹션 크기에 따른 LOD 단계 수를 반환합니다.
+         * @details 언리얼은 1쿼드까지 내려가지만, 여기서는 서브섹션 한 변이 LandscapeDataAccess::MinSubsectionSizeQuads 쿼드가 되는 LOD까지만 만듭니다.
+         * @param SubsectionSizeQuads LandscapeDataAccess::IsValidSubsectionSizeQuads를 만족하는 쿼드 수입니다.
+         * @return 64쿼드면 4(LOD 0~3)이며, 유효하지 않은 크기면 0입니다.
+         */
+        static Uint32 GetLODCount(Uint32 SubsectionSizeQuads);
+
+        /**
+         * @brief 컴포넌트 하나를 한 LOD로 그리는 삼각형 인덱스를 뒤에 덧붙입니다.
+         * @details Geo-mipmapping의 LOD L은 정점을 2^L 간격으로 건너뛰어 이은 격자입니다. 정점 배치는 BuildComponent와 같으므로
+         *          (서브섹션마다 (SubsectionSizeQuads + 1)² 정점, 행 우선) 모든 컴포넌트가 이 인덱스를 공유할 수 있습니다.
+         *          삼각형 순서는 LOD 0과 같은 TL·TR·BR / TL·BR·BL입니다.
+         * @param SubsectionSizeQuads LandscapeDataAccess::IsValidSubsectionSizeQuads를 만족하는 쿼드 수입니다.
+         * @param NumSubsections 컴포넌트 한 축의 서브섹션 수이며 1 또는 2입니다.
+         * @param LOD GetLODCount보다 작은 LOD 번호입니다.
+         * @param[in,out] Indices 인덱스를 덧붙일 배열입니다.
+         */
+        static void AppendLODIndices(Uint32 SubsectionSizeQuads, Uint32 NumSubsections, Uint32 LOD, Core::TArray<Uint32>& Indices);
+
+        /**
          * @brief 하이트맵의 지정한 컴포넌트 영역으로 위치·법선·탄젠트·UV·인덱스를 채웁니다.
          * @details 서브섹션을 행 우선 순서로 이어 붙이며, 서브섹션마다 (SubsectionSizeQuads + 1)² 정점을 가집니다.
          *          서브섹션 경계 정점은 양쪽에 중복됩니다. 모든 컴포넌트의 정점 배치가 같으므로 LOD 인덱스를 컴포넌트끼리 공유할 수 있습니다.

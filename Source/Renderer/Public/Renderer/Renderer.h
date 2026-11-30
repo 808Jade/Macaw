@@ -8,6 +8,7 @@
 
 #include "Core/ReflectionMacros.h"
 #include "Asset/FMeshData.h"
+#include "Core/GuidHash.h"
 #include "Engine/FSceneInterface.h"
 #include "Engine/FRenderTarget.h"
 #include "Engine/FSceneViewFamily.h"
@@ -52,6 +53,7 @@ namespace Renderer {
     struct FMeshInstanceData;
     struct FEditorMeshConstants;
     class FMeshPass;
+    class FLandscapeSharedBuffers;
     class FShadowDepthPass;
     class FOpaqueMeshPass;
     class FTranslucencyMeshPass;
@@ -310,6 +312,19 @@ namespace Renderer {
          * @brief FTranslucencyMeshPass에서 내부 연결 또는 저장 상태에 접근하도록 허용합니다.
          */
         friend class FTranslucencyMeshPass;
+
+        /**
+         * @brief FMeshPass가 LandscapeComponent의 공유 인덱스 버퍼와 고정한 LOD를 조회하도록 허용합니다.
+         */
+        friend class FMeshPass;
+
+        /**
+         * @brief 서브섹션 구성에 맞는 공유 LOD 인덱스 버퍼를 반환하며, 처음 요청하면 만듭니다.
+         * @param SubsectionSizeQuads 서브섹션 한 변의 쿼드 수입니다.
+         * @param NumSubsections 컴포넌트 한 축의 서브섹션 수입니다.
+         * @return 공유 버퍼의 비소유 주소이며, 만들 수 없으면 nullptr입니다.
+         */
+        const Renderer::FLandscapeSharedBuffers* GetLandscapeSharedBuffers(Uint32 SubsectionSizeQuads, Uint32 NumSubsections);
 
         /**
          * @brief 코드·패스·인스턴싱·스키닝 조합의 GPU 셰이더 인스턴스를 조회합니다.
@@ -603,6 +618,17 @@ namespace Renderer {
          * @brief 메시 인스턴스의 객체 상수를 업로드하는 인스턴스 버퍼입니다.
          */
         RenderCore::TInstanceBuffer<Renderer::FMeshInstanceData> mMeshInstanceBuffer{};
+
+        /**
+         * @brief FLandscapeSharedBuffers::MakeKey 키별 공유 LOD 인덱스 버퍼입니다. 만들지 못한 키는 nullptr로 남겨 다시 시도하지 않습니다.
+         * @details 언리얼 FLandscapeComponentSceneProxy::SharedBuffersMap에 대응합니다.
+         */
+        Core::TMap<Uint64, std::unique_ptr<Renderer::FLandscapeSharedBuffers>> mLandscapeSharedBuffers{};
+
+        /**
+         * @brief FreezeLOD가 켜진 LandscapeComponent마다 고정한 LOD입니다. 키는 프리미티브 식별자이며 FreezeLOD를 끄면 지웁니다.
+         */
+        Core::TMap<Core::FGuid, Uint32, Core::FGuidHash> mFrozenLandscapeLODs{};
 
         /**
          * @brief 래스터라이저 상태입니다.

@@ -23,6 +23,7 @@ namespace Renderer {
     class FRenderer;
     class FMeshPass;
     class FMaterialPipeline;
+    class FLandscapeSharedBuffers;
     struct FScenePrimitive;
 
     /**
@@ -95,6 +96,12 @@ namespace Renderer {
          * @brief 천 섹션이면 입자 버퍼를 찾을 천 에셋 번호이고, 아니면 InvalidIndex입니다.
          */
         Index_t mClothAssetIndex{InvalidIndex};
+
+        /**
+         * @brief LandscapeComponent 드로면 메시 인덱스 버퍼 대신 묶을 공유 LOD 인덱스 버퍼의 비소유 주소이고, 아니면 nullptr입니다.
+         * @details 값이 있으면 mFirstIndex·mIndexCount는 이 버퍼 안의 LOD 구간입니다.
+         */
+        const Renderer::FLandscapeSharedBuffers* mLandscapeBuffers{};
     };
 
 }

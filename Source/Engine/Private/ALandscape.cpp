@@ -6,6 +6,7 @@
 
 #include "Engine/ALandscape.h"
 #include "Asset/FAssetManager.h"
+#include "Asset/FLandscapeMeshBuilder.h"
 #include "Asset/LandscapeDataAccess.h"
 #include "Core/Base/ErrorHandler.h"
 #include "Core/FilePath.h"
@@ -16,6 +17,7 @@
 #include "Engine/Component/USceneComponent.h"
 #include "Engine/UWorld.h"
 
+#include <cmath>
 #include <string>
 #include <utility>
 
@@ -308,6 +310,138 @@ namespace Engine {
     }
 
     /**
+     * @brief LOD 0으로 그리는 최소 화면 크기를 반환합니다.
+     */
+    float Engine::ALandscape::GetLOD0ScreenSize() const {
+        return mLOD0ScreenSize;
+    }
+
+    /**
+     * @brief LOD 0으로 그리는 최소 화면 크기를 바꿉니다.
+     */
+    bool Engine::ALandscape::SetLOD0ScreenSize(float LOD0ScreenSize) {
+        if (!std::isfinite(LOD0ScreenSize) || LOD0ScreenSize <= 0.0f) {
+            return false;
+        }
+
+        if (mLOD0ScreenSize != LOD0ScreenSize) {
+            mLOD0ScreenSize = LOD0ScreenSize;
+            MarkComponentsRenderStateDirty();
+        }
+
+        return true;
+    }
+
+    /**
+     * @brief LOD 1 경계를 정하는 나눗값을 반환합니다.
+     */
+    float Engine::ALandscape::GetLOD0DistributionSetting() const {
+        return mLOD0DistributionSetting;
+    }
+
+    /**
+     * @brief LOD 1 경계를 정하는 나눗값을 바꿉니다.
+     */
+    bool Engine::ALandscape::SetLOD0DistributionSetting(float LOD0DistributionSetting) {
+        // 1이면 LOD 0과 LOD 1 경계가 겹쳐 선형 구간의 분모가 0이 됩니다.
+        if (!std::isfinite(LOD0DistributionSetting) || LOD0DistributionSetting <= 1.0f) {
+            return false;
+        }
+
+        if (mLOD0DistributionSetting != LOD0DistributionSetting) {
+            mLOD0DistributionSetting = LOD0DistributionSetting;
+            MarkComponentsRenderStateDirty();
+        }
+
+        return true;
+    }
+
+    /**
+     * @brief LOD 1 이후 경계마다 화면 크기를 나누는 값을 반환합니다.
+     */
+    float Engine::ALandscape::GetLODDistributionSetting() const {
+        return mLODDistributionSetting;
+    }
+
+    /**
+     * @brief LOD 1 이후 경계마다 화면 크기를 나누는 값을 바꿉니다.
+     */
+    bool Engine::ALandscape::SetLODDistributionSetting(float LODDistributionSetting) {
+        // 1이면 로그의 밑이 1이 되어 LOD를 구할 수 없습니다.
+        if (!std::isfinite(LODDistributionSetting) || LODDistributionSetting <= 1.0f) {
+            return false;
+        }
+
+        if (mLODDistributionSetting != LODDistributionSetting) {
+            mLODDistributionSetting = LODDistributionSetting;
+            MarkComponentsRenderStateDirty();
+        }
+
+        return true;
+    }
+
+    /**
+     * @brief 강제로 사용할 LOD를 반환합니다.
+     */
+    Int32 Engine::ALandscape::GetForcedLOD() const {
+        return mForcedLOD;
+    }
+
+    /**
+     * @brief 강제로 사용할 LOD를 바꿉니다. 컴포넌트의 마지막 LOD보다 크면 마지막 LOD로 그립니다.
+     */
+    bool Engine::ALandscape::SetForcedLOD(Int32 ForcedLOD) {
+        if (ForcedLOD < -1 || ForcedLOD >= static_cast<Int32>(Asset::FLandscapeMeshBuilder::MaxLODCount)) {
+            return false;
+        }
+
+        if (mForcedLOD != ForcedLOD) {
+            mForcedLOD = ForcedLOD;
+            MarkComponentsRenderStateDirty();
+        }
+
+        return true;
+    }
+
+    /**
+     * @brief 강제 LOD를 체커보드로 번갈아 적용하는지 반환합니다.
+     */
+    bool Engine::ALandscape::GetForcedLODCheckerboard() const {
+        return mForcedLODCheckerboard;
+    }
+
+    /**
+     * @brief 강제 LOD를 체커보드로 번갈아 적용할지 바꿉니다.
+     */
+    bool Engine::ALandscape::SetForcedLODCheckerboard(bool ForcedLODCheckerboard) {
+        if (mForcedLODCheckerboard != ForcedLODCheckerboard) {
+            mForcedLODCheckerboard = ForcedLODCheckerboard;
+            MarkComponentsRenderStateDirty();
+        }
+
+        return true;
+    }
+
+    /**
+     * @brief LOD를 고정했는지 반환합니다.
+     */
+    bool Engine::ALandscape::GetFreezeLOD() const {
+        return mFreezeLOD;
+    }
+
+    /**
+     * @brief LOD 고정 여부를 바꿉니다.
+     */
+    bool Engine::ALandscape::SetFreezeLOD(bool FreezeLOD) {
+        if (mFreezeLOD != FreezeLOD) {
+            mFreezeLOD = FreezeLOD;
+            MarkComponentsRenderStateDirty();
+        }
+
+        return true;
+    }
+
+    /**
      * @brief 지형 컴포넌트가 메시를 만들 때 사용하는 하이트맵을 반환하며, 아직 읽지 않았으면 읽습니다.
      */
     const Asset::FHeightmap* Engine::ALandscape::GetHeightmap() {
@@ -352,6 +486,15 @@ namespace Engine {
         }
 
         return false;
+    }
+
+    /**
+     * @brief 지형 컴포넌트의 렌더 프록시를 다시 만들어 바뀐 LOD 설정을 렌더러에 전달합니다.
+     */
+    void Engine::ALandscape::MarkComponentsRenderStateDirty() {
+        for (Engine::ULandscapeComponent* Component : GetLandscapeComponents()) {
+            Component->MarkRenderStateDirty();
+        }
     }
 
     /**

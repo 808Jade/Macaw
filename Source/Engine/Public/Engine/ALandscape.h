@@ -182,12 +182,99 @@ namespace Engine {
         bool SetLandscapeMaterialPath(const Core::FString& Path);
 
         /**
+         * @brief LOD 0으로 그리는 최소 화면 크기를 반환합니다.
+         * @return 화면 크기이며, 컴포넌트 경계 구 반지름을 화면 높이의 절반에 대한 비율로 나타낸 값입니다.
+         */
+        float GetLOD0ScreenSize() const;
+
+        /**
+         * @brief LOD 0으로 그리는 최소 화면 크기를 바꿉니다.
+         * @param LOD0ScreenSize 0보다 큰 유한한 값입니다. 클수록 LOD 0 구간이 좁아집니다.
+         * @return 값이 유효해 반영하면 true입니다.
+         */
+        bool SetLOD0ScreenSize(float LOD0ScreenSize);
+
+        /**
+         * @brief LOD 1 경계를 정하는 나눗값을 반환합니다.
+         * @return LOD 1 경계 화면 크기 = LOD0ScreenSize ÷ 이 값입니다.
+         */
+        float GetLOD0DistributionSetting() const;
+
+        /**
+         * @brief LOD 1 경계를 정하는 나눗값을 바꿉니다.
+         * @param LOD0DistributionSetting 1보다 큰 유한한 값입니다.
+         * @return 값이 유효해 반영하면 true입니다.
+         */
+        bool SetLOD0DistributionSetting(float LOD0DistributionSetting);
+
+        /**
+         * @brief LOD 1 이후 경계마다 화면 크기를 나누는 값을 반환합니다.
+         * @return LOD 분포 값입니다.
+         */
+        float GetLODDistributionSetting() const;
+
+        /**
+         * @brief LOD 1 이후 경계마다 화면 크기를 나누는 값을 바꿉니다.
+         * @param LODDistributionSetting 1보다 큰 유한한 값입니다. 클수록 높은 LOD로 늦게 내려갑니다.
+         * @return 값이 유효해 반영하면 true입니다.
+         */
+        bool SetLODDistributionSetting(float LODDistributionSetting);
+
+        /**
+         * @brief 강제로 사용할 LOD를 반환합니다.
+         * @return 0 이상이면 강제 LOD이고, -1이면 화면 크기로 고릅니다.
+         */
+        Int32 GetForcedLOD() const;
+
+        /**
+         * @brief 강제로 사용할 LOD를 바꿉니다. 컴포넌트의 마지막 LOD보다 크면 마지막 LOD로 그립니다.
+         * @param ForcedLOD -1(자동) 또는 0부터 FLandscapeMeshBuilder::MaxLODCount - 1까지입니다.
+         * @return 값이 유효해 반영하면 true입니다.
+         */
+        bool SetForcedLOD(Int32 ForcedLOD);
+
+        /**
+         * @brief 강제 LOD를 체커보드로 번갈아 적용하는지 반환합니다.
+         * @return 체커보드로 적용하면 true입니다.
+         */
+        bool GetForcedLODCheckerboard() const;
+
+        /**
+         * @brief 강제 LOD를 체커보드로 번갈아 적용할지 바꿉니다.
+         * @details 켜면 ForcedLOD가 0 이상일 때 (컴포넌트 X + Y)가 짝수인 컴포넌트는 LOD 0, 홀수인 컴포넌트는 ForcedLOD로 그립니다.
+         *          이웃 컴포넌트의 LOD가 항상 달라지므로 경계의 crack을 시연할 때 씁니다.
+         * @param ForcedLODCheckerboard 체커보드로 적용하려면 true입니다.
+         * @return 항상 true입니다.
+         */
+        bool SetForcedLODCheckerboard(bool ForcedLODCheckerboard);
+
+        /**
+         * @brief LOD를 고정했는지 반환합니다.
+         * @return LOD를 고정했으면 true입니다.
+         */
+        bool GetFreezeLOD() const;
+
+        /**
+         * @brief LOD 고정 여부를 바꿉니다.
+         * @details 켜면 렌더러가 컴포넌트마다 다음에 고른 LOD를 기억해 두고, 카메라가 움직여도 그 LOD로 그립니다.
+         *          멀리서 LOD가 갈린 상태를 고정한 뒤 경계로 다가가 볼 때 씁니다. ForcedLOD가 0 이상이면 ForcedLOD가 우선합니다.
+         * @param FreezeLOD LOD를 고정하려면 true입니다.
+         * @return 항상 true입니다.
+         */
+        bool SetFreezeLOD(bool FreezeLOD);
+
+        /**
          * @brief 지형 컴포넌트가 메시를 만들 때 사용하는 하이트맵을 반환하며, 아직 읽지 않았으면 읽습니다.
          * @return 하이트맵의 비소유 주소이며, 경로가 비었거나 읽을 수 없으면 nullptr입니다.
          */
         const Asset::FHeightmap* GetHeightmap();
 
     private:
+        /**
+         * @brief 지형 컴포넌트의 렌더 프록시를 다시 만들어 바뀐 LOD 설정을 렌더러에 전달합니다.
+         */
+        void MarkComponentsRenderStateDirty();
+
         /**
          * @brief 지형 컴포넌트가 하나라도 있는지 반환합니다.
          * @return 지형 컴포넌트가 있으면 true입니다.
@@ -247,6 +334,42 @@ namespace Engine {
          */
         UPROPERTY(Edit, Serialize, Category = "Landscape", Name = "LandscapeMaterial", Meta = (AssetType = "Material", EmptyLabel = "Use default material"), Getter = GetLandscapeMaterialPath, Setter = SetLandscapeMaterialPath)
         Core::FString mLandscapeMaterialPath{};
+
+        /**
+         * @brief LOD 0으로 그리는 최소 화면 크기입니다. 언리얼 LOD0ScreenSize와 같은 기본값 0.5입니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "LOD", Getter = GetLOD0ScreenSize, Setter = SetLOD0ScreenSize)
+        float mLOD0ScreenSize{0.5f};
+
+        /**
+         * @brief LOD 1 경계 화면 크기 = LOD0ScreenSize ÷ 이 값입니다. 언리얼 LOD0DistributionSetting과 같은 기본값 1.25입니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "LOD", Getter = GetLOD0DistributionSetting, Setter = SetLOD0DistributionSetting)
+        float mLOD0DistributionSetting{1.25f};
+
+        /**
+         * @brief LOD 1 이후 경계마다 화면 크기를 나누는 값입니다. 언리얼 LODDistributionSetting과 같은 기본값 3입니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "LOD", Getter = GetLODDistributionSetting, Setter = SetLODDistributionSetting)
+        float mLODDistributionSetting{3.0f};
+
+        /**
+         * @brief 0 이상이면 모든 컴포넌트를 이 LOD로 그리고, -1이면 화면 크기로 고릅니다. 언리얼 ForcedLOD에 대응합니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "LOD", Getter = GetForcedLOD, Setter = SetForcedLOD)
+        Int32 mForcedLOD{-1};
+
+        /**
+         * @brief ForcedLOD를 체커보드로 번갈아 적용할지 나타냅니다. crack 시연용이며 언리얼에는 없습니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "LOD", Getter = GetForcedLODCheckerboard, Setter = SetForcedLODCheckerboard)
+        bool mForcedLODCheckerboard{};
+
+        /**
+         * @brief 고른 LOD를 고정할지 나타냅니다. 언리얼 FreezeRendering의 LOD 고정을 지형에만 적용한 디버그 설정입니다.
+         */
+        UPROPERTY(Edit, Category = "LOD", Getter = GetFreezeLOD, Setter = SetFreezeLOD)
+        bool mFreezeLOD{};
 
         /**
          * @brief 마지막으로 읽은 하이트맵입니다.

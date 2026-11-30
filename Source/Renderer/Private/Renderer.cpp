@@ -48,6 +48,7 @@
 #include "FTextRenderer.h"
 #include "FSpriteRenderer.h"
 #include "FParticleRenderer.h"
+#include "FLandscapeSharedBuffers.h"
 #include "Engine/Particles/FParticleRenderData.h"
 #include "Engine/EditorMesh.h"
 #include "Core/Math/FVector4.h"
@@ -227,6 +228,8 @@ namespace Renderer {
         mLineViewBuffer.Reset();
         mLineBuffer.Reset();
         mMeshInstanceBuffer.Reset();
+        mLandscapeSharedBuffers.clear();
+        mFrozenLandscapeLODs.clear();
 
         mShadowDepthPass.reset();
         mOpaqueMeshPass.reset();
@@ -1707,12 +1710,12 @@ namespace Renderer {
                 std::unordered_set<const Renderer::FScenePrimitive*> DrawnComponents{};
 
                 for (const Renderer::FScenePrimitive& Primitive : Scene.GetPrimitives()) {
-                    LandscapeComponents += Primitive.mProxy.mLandscapeComponent ? 1u : 0u;
+                    LandscapeComponents += Primitive.mProxy.mLandscape.has_value() ? 1u : 0u;
                 }
 
                 // LandscapeComponent는 메시가 서로 달라 인스턴스로 묶이지 않으므로 드로 명령 하나가 드로 호출 하나입니다.
                 for (const Renderer::FMeshDrawCommand& Command : Commands) {
-                    if (Command.mPrimitive != nullptr && Command.mPrimitive->mProxy.mLandscapeComponent) {
+                    if (Command.mPrimitive != nullptr && Command.mPrimitive->mProxy.mLandscape.has_value()) {
                         DrawnComponents.insert(Command.mPrimitive);
                         ++LandscapeDrawCalls;
                     }
@@ -1729,6 +1732,28 @@ namespace Renderer {
         }
 
         return Built;
+    }
+
+    /**
+     * @brief 서브섹션 구성에 맞는 공유 LOD 인덱스 버퍼를 반환하며, 처음 요청하면 만듭니다.
+     */
+    const Renderer::FLandscapeSharedBuffers* Renderer::FRenderer::GetLandscapeSharedBuffers(Uint32 SubsectionSizeQuads, Uint32 NumSubsections) {
+        const Uint64 Key{Renderer::FLandscapeSharedBuffers::MakeKey(SubsectionSizeQuads, NumSubsections)};
+
+        if (const auto Found{mLandscapeSharedBuffers.find(Key)}; Found != mLandscapeSharedBuffers.end()) {
+            return Found->second.get();
+        }
+
+        auto Buffers{std::make_unique<Renderer::FLandscapeSharedBuffers>()};
+        Core::FString Error{};
+
+        // 실패한 구성도 nullptr로 기록해 매 프레임 경고를 반복하지 않습니다. 그 컴포넌트는 메시의 LOD 0 인덱스로 그립니다.
+        if (!Buffers->Create(mDevice.Get(), SubsectionSizeQuads, NumSubsections, Error)) {
+            Core::ErrorHandler::Report("Renderer", "Cannot create landscape LOD index buffers: " + Error, Core::ErrorHandler::EErrorLevel::Warning);
+            Buffers.reset();
+        }
+
+        return mLandscapeSharedBuffers.emplace(Key, std::move(Buffers)).first->second.get();
     }
 
     ID3D11BlendState* Renderer::FRenderer::GetTranslucencyBlendState(const Asset::UMaterial* Material) const {
@@ -1773,6 +1798,7 @@ namespace Renderer {
         Renderer::FMaterialPipeline* LastPipeline{};
         Asset::UMaterial* LastMaterial{};
         Asset::UStaticMesh* LastMesh{};
+        const Renderer::FLandscapeSharedBuffers* LastLandscapeBuffers{};
         Uint32 LastStencil{};
         Uint32 DrawCalls{};
 
@@ -1871,6 +1897,15 @@ namespace Renderer {
                 Command.mMesh->Bind(mContext.Get());
 
                 LastMesh = Command.mMesh;
+                // 메시 바인딩이 메시 자신의 인덱스 버퍼로 바꿨으므로 공유 인덱스 버퍼를 다시 묶어야 합니다.
+                LastLandscapeBuffers = nullptr;
+            }
+
+            // LandscapeComponent는 정점 버퍼는 자기 것을 쓰고, 인덱스 버퍼만 LOD 구간을 가진 공유 버퍼로 바꿉니다.
+            if (Command.mLandscapeBuffers != nullptr && LastLandscapeBuffers != Command.mLandscapeBuffers) {
+                Command.mLandscapeBuffers->Bind(mContext.Get());
+
+                LastLandscapeBuffers = Command.mLandscapeBuffers;
             }
 
             const UINT FirstIndex{static_cast<UINT>(Command.mFirstIndex)};

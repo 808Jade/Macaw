@@ -16,6 +16,50 @@
 namespace Asset {
 
     /**
+     * @brief 서브섹션 크기에 따른 LOD 단계 수를 반환합니다.
+     */
+    Uint32 Asset::FLandscapeMeshBuilder::GetLODCount(Uint32 SubsectionSizeQuads) {
+        if (!Asset::LandscapeDataAccess::IsValidSubsectionSizeQuads(SubsectionSizeQuads)) {
+            return 0;
+        }
+
+        Uint32 Count{1};
+
+        for (Uint32 Size{SubsectionSizeQuads}; Size > Asset::LandscapeDataAccess::MinSubsectionSizeQuads; Size /= 2) {
+            ++Count;
+        }
+
+        return Count;
+    }
+
+    /**
+     * @brief 컴포넌트 하나를 한 LOD로 그리는 삼각형 인덱스를 뒤에 덧붙입니다.
+     */
+    void Asset::FLandscapeMeshBuilder::AppendLODIndices(Uint32 SubsectionSizeQuads, Uint32 NumSubsections, Uint32 LOD, Core::TArray<Uint32>& Indices) {
+        const Uint32 SubsectionSizeVerts{SubsectionSizeQuads + 1};
+        const Uint32 Step{1u << LOD};
+        const Uint32 LODQuads{SubsectionSizeQuads / Step};
+
+        Indices.reserve(Indices.size() + static_cast<std::size_t>(NumSubsections) * NumSubsections * LODQuads * LODQuads * 6);
+
+        for (Uint32 SubIndex{}; SubIndex < NumSubsections * NumSubsections; ++SubIndex) {
+            const Uint32 SubsectionBaseVertex{SubIndex * SubsectionSizeVerts * SubsectionSizeVerts};
+
+            // 쿼드 한 칸이 Step개의 원래 쿼드를 덮도록 정점을 Step 간격으로 건너뜁니다.
+            for (Uint32 QuadY{}; QuadY < LODQuads; ++QuadY) {
+                for (Uint32 QuadX{}; QuadX < LODQuads; ++QuadX) {
+                    const Uint32 TopLeft{SubsectionBaseVertex + QuadY * Step * SubsectionSizeVerts + QuadX * Step};
+                    const Uint32 TopRight{TopLeft + Step};
+                    const Uint32 BottomLeft{TopLeft + Step * SubsectionSizeVerts};
+                    const Uint32 BottomRight{BottomLeft + Step};
+
+                    Indices.insert(Indices.end(), {TopLeft, TopRight, BottomRight, TopLeft, BottomRight, BottomLeft});
+                }
+            }
+        }
+    }
+
+    /**
      * @brief 하이트맵의 지정한 컴포넌트 영역으로 위치·법선·탄젠트·UV·인덱스를 채웁니다.
      */
     bool Asset::FLandscapeMeshBuilder::BuildComponent(const Asset::FHeightmap& Heightmap, Core::FLength CellSize, Core::FLength MaxHeight, Uint32 SubsectionSizeQuads, Uint32 NumSubsections, Int32 HeightmapOffsetX, Int32 HeightmapOffsetY, Uint32 SectionBaseX, Uint32 SectionBaseY, Asset::FMeshData& MeshData, Core::FString& Error) {
@@ -50,13 +94,11 @@ namespace Asset {
 
         const Uint32 SubsectionSizeVerts{SubsectionSizeQuads + 1};
         const std::size_t VertexCount{static_cast<std::size_t>(NumSubsections) * NumSubsections * SubsectionSizeVerts * SubsectionSizeVerts};
-        const std::size_t IndexCount{static_cast<std::size_t>(NumSubsections) * NumSubsections * SubsectionSizeQuads * SubsectionSizeQuads * 6};
 
         Asset::FMeshData Result{};
         Core::TArray<FVector>& Positions{Result.GetPositions()};
         Core::TArray<FVector>& Normals{Result.GetNormals()};
         Core::TArray<FVector4>& Tangents{Result.GetTangents()};
-        Core::TArray<Uint32>& Indices{Result.GetIndices()};
 
         Result.GetUVChannels().resize(1);
 
@@ -66,11 +108,9 @@ namespace Asset {
         Normals.reserve(VertexCount);
         Tangents.reserve(VertexCount);
         UVs.reserve(VertexCount);
-        Indices.reserve(IndexCount);
 
         for (Uint32 SubY{}; SubY < NumSubsections; ++SubY) {
             for (Uint32 SubX{}; SubX < NumSubsections; ++SubX) {
-                const Uint32 SubsectionBaseVertex{static_cast<Uint32>(Positions.size())};
                 const Uint32 BaseX{SectionBaseX + SubX * SubsectionSizeQuads};
                 const Uint32 BaseY{SectionBaseY + SubY * SubsectionSizeQuads};
 
@@ -87,20 +127,11 @@ namespace Asset {
                         UVs.push_back(Asset::LandscapeDataAccess::GetHeightmapUV(Heightmap, HeightmapOffsetX, HeightmapOffsetY, VertexX, VertexY));
                     }
                 }
-
-                // 삼각형의 정점 순서는 기본 Plane 프리미티브와 같아야 윗면이 앞면이 됩니다.
-                for (Uint32 LocalY{}; LocalY < SubsectionSizeQuads; ++LocalY) {
-                    for (Uint32 LocalX{}; LocalX < SubsectionSizeQuads; ++LocalX) {
-                        const Uint32 TopLeft{SubsectionBaseVertex + LocalY * SubsectionSizeVerts + LocalX};
-                        const Uint32 TopRight{TopLeft + 1};
-                        const Uint32 BottomLeft{TopLeft + SubsectionSizeVerts};
-                        const Uint32 BottomRight{BottomLeft + 1};
-
-                        Indices.insert(Indices.end(), {TopLeft, TopRight, BottomRight, TopLeft, BottomRight, BottomLeft});
-                    }
-                }
             }
         }
+
+        // CPU 메시는 피킹·물리가 쓰는 LOD 0만 가집니다. 삼각형의 정점 순서는 기본 Plane 프리미티브와 같아야 윗면이 앞면이 됩니다.
+        AppendLODIndices(SubsectionSizeQuads, NumSubsections, 0, Result.GetIndices());
 
         Result.ComputeBounds();
         MeshData = std::move(Result);

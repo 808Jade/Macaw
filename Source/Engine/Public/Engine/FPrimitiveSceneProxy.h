@@ -13,6 +13,7 @@
 #include "Core/FRevision.h"
 #include "Core/Math/FMatrix.h"
 #include "Core/Math/FBox.h"
+#include "Core/Types.h"
 #include "Engine/EPrimitiveType.h"
 #include "Engine/FDrawText.h"
 #include "Engine/FDrawSprite.h"
@@ -32,6 +33,65 @@ namespace Engine {
 }
 
 namespace Engine {
+
+    /**
+     * @brief LandscapeComponent 프록시가 렌더러에 넘기는 컴포넌트 배치와 LOD 설정입니다.
+     * @details 언리얼 FLandscapeComponentSceneProxy가 가진 SectionBase·서브섹션 구성·LOD 설정의 간소화 버전입니다.
+     *          LOD 설정은 소유 ALandscape의 값을 복사합니다.
+     * @ingroup Engine
+     */
+    struct FLandscapeSceneProxyData {
+    public:
+        /**
+         * @brief 지형의 첫 정점부터 이 컴포넌트의 첫 정점까지의 X 쿼드 수입니다.
+         */
+        Uint32 mSectionBaseX{};
+
+        /**
+         * @brief 지형의 첫 정점부터 이 컴포넌트의 첫 정점까지의 Y 쿼드 수입니다.
+         */
+        Uint32 mSectionBaseY{};
+
+        /**
+         * @brief 서브섹션 한 변의 쿼드 수입니다. 공유 인덱스 버퍼를 고르는 키입니다.
+         */
+        Uint32 mSubsectionSizeQuads{};
+
+        /**
+         * @brief 컴포넌트 한 축의 서브섹션 수입니다. 공유 인덱스 버퍼를 고르는 키입니다.
+         */
+        Uint32 mNumSubsections{1};
+
+        /**
+         * @brief 이 화면 크기 이상이면 LOD 0으로 그립니다. 언리얼 LOD0ScreenSize에 대응합니다.
+         */
+        float mLOD0ScreenSize{0.5f};
+
+        /**
+         * @brief LOD 1 경계 화면 크기 = LOD0ScreenSize ÷ 이 값입니다. 언리얼 LOD0DistributionSetting에 대응합니다.
+         */
+        float mLOD0DistributionSetting{1.25f};
+
+        /**
+         * @brief LOD 1 이후 경계마다 화면 크기를 이 값으로 나눕니다. 언리얼 LODDistributionSetting에 대응합니다.
+         */
+        float mLODDistributionSetting{3.0f};
+
+        /**
+         * @brief 0 이상이면 화면 크기와 무관하게 이 LOD로 그리고, -1이면 화면 크기로 고릅니다. 언리얼 ForcedLOD에 대응합니다.
+         */
+        Int32 mForcedLOD{-1};
+
+        /**
+         * @brief ForcedLOD가 0 이상일 때 컴포넌트를 체커보드로 번갈아 LOD 0과 ForcedLOD로 그릴지 나타냅니다. 이웃 LOD가 달라 생기는 crack 시연용입니다.
+         */
+        bool mForcedLODCheckerboard{};
+
+        /**
+         * @brief 처음 고른 LOD를 고정하고 카메라가 움직여도 바꾸지 않을지 나타냅니다. 언리얼 FreezeRendering의 LOD 고정에 대응합니다.
+         */
+        bool mFreezeLOD{};
+    };
 
     /**
      * @brief 컴포넌트에서 복사한 식별자, 메시 종류, 월드 행렬과 경계 상자입니다.
@@ -141,10 +201,10 @@ namespace Engine {
         bool mReceivesDecals{true};
 
         /**
-         * @brief LandscapeComponent 하나를 그리는 프리미티브인지 나타냅니다.
-         * @details 언리얼 FLandscapeComponentSceneProxy에 대응하는 구분이며, 렌더러가 LandscapeComponent의 컬링·드로 통계를 따로 셀 때 사용합니다.
+         * @brief LandscapeComponent를 그리는 프리미티브의 배치와 LOD 설정이며, LandscapeComponent가 아니면 비어 있습니다.
+         * @details 언리얼 FLandscapeComponentSceneProxy에 대응합니다. 렌더러는 값이 있으면 LOD를 골라 공유 인덱스 버퍼로 그리고, 컬링·LOD 통계를 따로 셉니다.
          */
-        bool mLandscapeComponent{};
+        std::optional<Engine::FLandscapeSceneProxyData> mLandscape{};
 
         /**
          * @brief 파티클 컴포넌트가 매 Tick 만든 그리기 데이터이며 파티클이 아니면 비어 있습니다.
