@@ -24,7 +24,7 @@ namespace Engine {
     class FNavGeometryCollector {
     public:
         /**
-         * @brief 영속 레벨에서 충돌이 켜져 있고 물리 시뮬레이션을 하지 않는 스태틱 메시를 모읍니다.
+         * @brief 영속 레벨에서 충돌이 켜진 고정 스태틱 메시와 지형을 모읍니다.
          * @param World 수집할 월드입니다.
          * @return 수집한 형상이며, 대상이 없으면 비어 있습니다.
          * @details 충돌 형상이 아니라 렌더 메시를 사용합니다.

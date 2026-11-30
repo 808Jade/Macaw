@@ -9,6 +9,7 @@
 #include "Asset/FMeshData.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/AActor.h"
+#include "Engine/Component/ULandscapeComponent.h"
 #include "Engine/Component/UStaticMeshComponent.h"
 #include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
@@ -18,7 +19,7 @@
 namespace Engine {
 
     /**
-     * @brief 영속 레벨의 고정된 충돌 스태틱 메시를 모읍니다.
+     * @brief 영속 레벨의 고정된 충돌 스태틱 메시와 지형을 모읍니다.
      */
     Engine::FNavGeometry Engine::FNavGeometryCollector::Collect(const Engine::UWorld& World) {
         Engine::FNavGeometry Geometry{};
@@ -34,14 +35,17 @@ namespace Engine {
             }
 
             for (const auto& Component : Actor->GetComponents()) {
-                const auto* Mesh{CoreUObject::Cast<Engine::UStaticMeshComponent>(Component.get())};
-
-                // 움직이는 물체를 굽으면 옮겨진 뒤에도 그 자리가 막히거나 걸을 수 있는 곳으로 남습니다.
-                if (Mesh == nullptr || !Mesh->IsCollisionEnabled() || Mesh->GetCollisionEnabled() == PhysicsRuntime::ECollisionEnabled::NoCollision || Mesh->GetBodyInstance().ShouldSimulatePhysics()) {
-                    continue;
+                if (const auto* Mesh{CoreUObject::Cast<Engine::UStaticMeshComponent>(Component.get())}) {
+                    // 움직이는 물체를 굽으면 옮겨진 뒤에도 그 자리가 막히거나 걸을 수 있는 곳으로 남습니다.
+                    if (Mesh->IsCollisionEnabled() && Mesh->GetCollisionEnabled() != PhysicsRuntime::ECollisionEnabled::NoCollision && !Mesh->GetBodyInstance().ShouldSimulatePhysics()) {
+                        Append(Mesh->GetMeshData(), Mesh->GetWorldMatrix(), Geometry);
+                    }
+                } else if (const auto* Landscape{CoreUObject::Cast<Engine::ULandscapeComponent>(Component.get())}) {
+                    // 지형은 아직 충돌 형상이 없으므로 충돌 설정만 확인하고 렌더 메시를 씁니다.
+                    if (Landscape->GetCollisionEnabled() != PhysicsRuntime::ECollisionEnabled::NoCollision) {
+                        Append(Landscape->GetMeshData(), Landscape->GetWorldMatrix(), Geometry);
+                    }
                 }
-
-                Append(Mesh->GetMeshData(), Mesh->GetWorldMatrix(), Geometry);
             }
         }
 
