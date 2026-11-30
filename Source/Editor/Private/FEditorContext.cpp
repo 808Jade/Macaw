@@ -2052,10 +2052,22 @@ namespace Editor {
     }
 
     /**
-     * @brief 내비메시의 면과 바깥 경계를 그립니다.
+     * @brief 내비메시의 면과 바깥 경계, 경로선을 그립니다.
      */
     void Editor::FEditorContext::DrawNavMesh(Engine::FPrimitiveDrawInterface& DrawInterface, float Thickness) const {
-        if (!mShowNavMesh || !(mNavMeshWorld == mWorld)) {
+        if (!(mNavMeshWorld == mWorld)) {
+            return;
+        }
+
+        // 경로는 내비메시를 숨겨도 보이며, 지형에 묻히지 않게 깊이 검사 없이 그립니다.
+        const FVector PathLift{0.0f, 0.0f, 0.1f};
+        const FVector PathColor{mNavPath.mStatus == Engine::ENavPathStatus::Complete ? FVector{1.0f, 0.85f, 0.1f} : FVector{1.0f, 0.25f, 0.1f}};
+
+        for (Index_t Index{}; Index + 1 < mNavPath.mPoints.size(); ++Index) {
+            DrawInterface.DrawLine(mNavPath.mPoints[Index] + PathLift, mNavPath.mPoints[Index + 1] + PathLift, PathColor, false, Thickness * 4.0f);
+        }
+
+        if (!mShowNavMesh) {
             return;
         }
 

@@ -8,6 +8,7 @@
 
 #include "Core/Types.h"
 #include "Engine/Navigation/FNavMeshDebugGeometry.h"
+#include "Engine/Navigation/FNavPath.h"
 
 #include <memory>
 
@@ -26,6 +27,17 @@ namespace Engine {
          * @brief 걸을 수 있는 폴리곤에 지정하는 플래그입니다. 경로 질의의 포함 플래그에 있어야 합니다.
          */
         static constexpr unsigned short WalkableFlag{1};
+
+        /**
+         * @brief 길찾기 점을 내비메시에 붙일 때 허용하는 수평 거리(m)입니다.
+         */
+        static constexpr float SnapHorizontalDistance{1.0f};
+
+        /**
+         * @brief 길찾기 점을 내비메시에 붙일 때 허용하는 높이 차(m)입니다.
+         * @details 다른 층에 붙지 않게 작게 잡되, 계단에서 내비메시가 바닥과 어긋나는 만큼은 허용합니다.
+         */
+        static constexpr float SnapVerticalDistance{0.5f};
 
     public:
         /**
@@ -85,6 +97,14 @@ namespace Engine {
          * @note 호출할 때마다 새로 만들므로 매 프레임 호출하지 말고 결과를 보관해 사용합니다.
          */
         Engine::FNavMeshDebugGeometry GetDebugGeometry() const;
+
+        /**
+         * @brief 두 발 위치 사이의 경로를 구합니다.
+         * @param Start 엔진 좌표의 출발 발 위치입니다.
+         * @param End 엔진 좌표의 도착 발 위치입니다.
+         * @return 상태와 경로점입니다. 도착점에 닿지 못하면 Partial과 가장 가까운 곳까지의 경로입니다.
+         */
+        Engine::FNavPath FindPath(const FVector& Start, const FVector& End) const;
 
     private:
         /**

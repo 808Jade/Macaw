@@ -8,7 +8,9 @@
 #include "Engine/Navigation/FNavMesh.h"
 
 #include <recastnavigation/DetourAlloc.h>
+#include <recastnavigation/DetourCommon.h>
 #include <recastnavigation/DetourNavMesh.h>
+#include <recastnavigation/DetourNavMeshQuery.h>
 #include <recastnavigation/DetourStatus.h>
 
 #include <cmath>
@@ -24,6 +26,44 @@ namespace Engine {
          */
         FVector ToEngine(const float* Position) {
             return FVector{Position[0], Position[2], Position[1]};
+        }
+
+        /**
+         * @brief Detour 할당자로 질의 객체를 해제합니다.
+         */
+        struct FQueryDeleter {
+            /**
+             * @brief 질의 객체를 해제합니다.
+             */
+            void operator()(dtNavMeshQuery* Query) const {
+                dtFreeNavMeshQuery(Query);
+            }
+        };
+
+        /**
+         * @brief 발 위치를 허용 거리 안의 가장 가까운 폴리곤에 붙입니다.
+         * @param[out] Reference 붙은 폴리곤입니다.
+         * @param[out] Snapped Recast 좌표의 붙은 점입니다.
+         * @return 허용 거리 안에 폴리곤이 있으면 true입니다.
+         */
+        bool SnapToMesh(const dtNavMeshQuery& Query, const dtQueryFilter& Filter, const FVector& Position, dtPolyRef& Reference, float* Snapped) {
+            constexpr float Horizontal{Engine::FNavMesh::SnapHorizontalDistance};
+            constexpr float Vertical{Engine::FNavMesh::SnapVerticalDistance};
+            const float Center[3]{Position.x, Position.z, Position.y};
+            const float HalfExtents[3]{Horizontal, Vertical, Horizontal};
+
+            Reference = 0;
+
+            // 찾지 못해도 성공을 반환할 수 있으므로 폴리곤 번호까지 확인합니다.
+            if (dtStatusFailed(Query.findNearestPoly(Center, HalfExtents, &Filter, &Reference, Snapped)) || Reference == 0) {
+                return false;
+            }
+
+            // 검색 상자는 폴리곤의 경계 상자와 겹치는지만 보므로 붙은 점의 거리를 다시 검사합니다.
+            const float X{Snapped[0] - Center[0]};
+            const float Z{Snapped[2] - Center[2]};
+
+            return std::fabs(Snapped[1] - Center[1]) <= Vertical && X * X + Z * Z <= Horizontal * Horizontal;
         }
 
         /**
@@ -214,6 +254,87 @@ namespace Engine {
         }
 
         return Geometry;
+    }
+
+    /**
+     * @brief 폴리곤 통로를 찾은 뒤 그 안의 꺾이는 점을 구합니다.
+     */
+    Engine::FNavPath Engine::FNavMesh::FindPath(const FVector& Start, const FVector& End) const {
+        constexpr int MaxNodes{2048};
+        constexpr int MaxPolygons{512};
+        constexpr int MaxPoints{1024};
+
+        Engine::FNavPath Path{};
+
+        if (mNavMesh == nullptr) {
+            return Path;
+        }
+
+        Path.mStatus = Engine::ENavPathStatus::Failed;
+
+        const std::unique_ptr<dtNavMeshQuery, FQueryDeleter> Query{dtAllocNavMeshQuery()};
+
+        if (Query == nullptr || dtStatusFailed(Query->init(mNavMesh.get(), MaxNodes))) {
+            return Path;
+        }
+
+        dtQueryFilter Filter{};
+        Filter.setIncludeFlags(WalkableFlag);
+        Filter.setExcludeFlags(0);
+
+        dtPolyRef StartPolygon{};
+        dtPolyRef EndPolygon{};
+        float StartPoint[3]{};
+        float EndPoint[3]{};
+
+        if (!SnapToMesh(*Query, Filter, Start, StartPolygon, StartPoint)) {
+            Path.mStatus = Engine::ENavPathStatus::StartOffMesh;
+
+            return Path;
+        }
+
+        if (!SnapToMesh(*Query, Filter, End, EndPolygon, EndPoint)) {
+            Path.mStatus = Engine::ENavPathStatus::EndOffMesh;
+
+            return Path;
+        }
+
+        dtPolyRef Polygons[MaxPolygons]{};
+        int PolygonCount{};
+
+        if (dtStatusFailed(Query->findPath(StartPolygon, EndPolygon, StartPoint, EndPoint, &Filter, Polygons, &PolygonCount, MaxPolygons)) || PolygonCount <= 0) {
+            return Path;
+        }
+
+        // 도착할 수 없어도 findPath는 성공하므로 마지막 폴리곤으로 도달 여부를 판단합니다.
+        const bool Reached{Polygons[PolygonCount - 1] == EndPolygon};
+
+        if (!Reached) {
+            float Clamped[3]{};
+
+            if (dtStatusFailed(Query->closestPointOnPoly(Polygons[PolygonCount - 1], EndPoint, Clamped, nullptr))) {
+                return Path;
+            }
+
+            dtVcopy(EndPoint, Clamped);
+        }
+
+        float Points[MaxPoints * 3]{};
+        int PointCount{};
+        // 모든 폴리곤 경계에서 점을 받아야 경사로와 계단에서 선이 지면 높이를 따라갑니다.
+        const dtStatus Status{Query->findStraightPath(StartPoint, EndPoint, Polygons, PolygonCount, Points, nullptr, nullptr, &PointCount, MaxPoints, DT_STRAIGHTPATH_ALL_CROSSINGS)};
+
+        if (dtStatusFailed(Status) || PointCount <= 0) {
+            return Path;
+        }
+
+        for (int Index{}; Index < PointCount; ++Index) {
+            Path.mPoints.push_back(ToEngine(&Points[Index * 3]));
+        }
+
+        Path.mStatus = Reached && !dtStatusDetail(Status, DT_BUFFER_TOO_SMALL) ? Engine::ENavPathStatus::Complete : Engine::ENavPathStatus::Partial;
+
+        return Path;
     }
 
 }
