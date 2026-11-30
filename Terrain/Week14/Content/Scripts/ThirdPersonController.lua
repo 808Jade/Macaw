@@ -11,8 +11,6 @@ local Settings = {
     JumpSpeed = 6.0,
     Gravity = 15.0,
     TurnSpeed = 10.0,
-    StepHeight = 0.35,
-    WalkableFloorZ = 0.7,
     CameraDistance = 4.0,
     LookSensitivity = 0.003,
 }
@@ -46,10 +44,6 @@ local function Axis(Positive, Negative)
     return (Input.IsDown(Positive) and 1 or 0) - (Input.IsDown(Negative) and 1 or 0)
 end
 
-local function Dot(A, B)
-    return A.x * B.x + A.y * B.y + A.z * B.z
-end
-
 local function UpdateAnimation()
     State.mMesh:SetAnimGraphFloat("Speed", State.mSpeed)
     State.mMesh:SetAnimGraphFloat("VerticalSpeed", State.mVerticalSpeed)
@@ -75,7 +69,7 @@ local function ResetPlayer()
     State.mCameraArm = 0
     State.mSpeed = 0
     State.mBusyAge = 0
-    State.mGrounded = true
+    State.mGrounded = false
     State.mCrouch = false
     State.mSwim = false
     State.mAim = false
@@ -163,99 +157,10 @@ local function UpdateControls()
     end
 end
 
--- Delta를 쓸어 옮기다 Hit에서 막혔을 때, 남은 이동을 막은 면을 따라 미끄러뜨립니다.
-local function SlideMove(Delta, Hit)
-    for _ = 1, 3 do
-        if not Hit.BlockingHit then
-            return
-        end
-
-        local Remaining = Delta * (1 - Hit.Time)
-        local Normal = Hit.Normal
-
-        -- 걸을 수 없는 면(벽)에서는 위로 타고 오르지 않도록 수평 성분만으로 미끄러집니다.
-        if Normal.z < Settings.WalkableFloorZ then
-            Normal = Vector.new(Normal.x, Normal.y, 0)
-            if Normal:LengthSquared() < 0.000001 then
-                return
-            end
-            Normal = Normal:Normalized()
-        end
-
-        Delta = Remaining - Normal * Dot(Remaining, Normal)
-        if Delta:LengthSquared() < 0.00000001 then
-            return
-        end
-
-        _, Hit = Actor:AddActorWorldOffset(Delta, true)
-    end
-end
-
--- 계단처럼 낮은 턱에 막히면 StepHeight만큼 올라가 이동한 뒤 내려와, 딛을 수 있는 바닥이면 받아들입니다.
-local function TryStepUp(Delta)
-    local Start = Actor:GetActorLocation()
-    Actor:AddActorWorldOffset(UnitZ * Settings.StepHeight, true)
-    local Raised = Actor:GetActorLocation().z - Start.z
-    local _, Forward = Actor:AddActorWorldOffset(Delta, true)
-    local _, Floor = Actor:AddActorWorldOffset(UnitZ * -(Raised + 0.05), true)
-
-    local Advanced = Actor:GetActorLocation() - Start
-    local Progress = Vector.new(Advanced.x, Advanced.y, 0):LengthSquared()
-    if not Floor.BlockingHit or Floor.Normal.z < Settings.WalkableFloorZ or (Forward.BlockingHit and Progress < 0.000001) then
-        Actor:SetActorLocation(Start)
-        return false
-    end
-
-    return true
-end
-
--- 캡슐(루트 컴포넌트)을 PhysX로 쓸어 수평으로 옮깁니다. 낮은 턱은 올라서고, 나머지는 막은 면을 따라 미끄러집니다.
-local function MoveHorizontal(Delta)
-    if Delta:LengthSquared() < 0.0000000001 then
-        return
-    end
-
-    local _, Hit = Actor:AddActorWorldOffset(Delta, true)
-    if not Hit.BlockingHit then
-        return
-    end
-
-    if State.mGrounded and Hit.Normal.z < Settings.WalkableFloorZ and TryStepUp(Delta * (1 - Hit.Time)) then
-        return
-    end
-
-    SlideMove(Delta, Hit)
-end
-
--- 아래로 쓸어 바닥을 찾습니다. 서 있던 중이면 StepHeight까지 내려가 계단과 경사로를 따라 붙습니다.
-local function MoveVertical(VerticalDistance)
-    if VerticalDistance > 0 then
-        local _, Ceiling = Actor:AddActorWorldOffset(UnitZ * VerticalDistance, true)
-        if Ceiling.BlockingHit then
-            State.mVerticalSpeed = 0
-        end
-        State.mGrounded = false
-        return
-    end
-
-    local Start = Actor:GetActorLocation()
-    local Probe = State.mGrounded and math.min(VerticalDistance, -Settings.StepHeight) or VerticalDistance
-    local _, Floor = Actor:AddActorWorldOffset(UnitZ * Probe, true)
-
-    if Floor.BlockingHit and Floor.Normal.z >= Settings.WalkableFloorZ then
-        State.mGrounded = true
-        State.mVerticalSpeed = 0
-        return
-    end
-
-    -- 바닥을 붙잡으려고 더 내려간 만큼은 되돌리고 낙하를 시작합니다.
-    if State.mGrounded and not Floor.BlockingHit then
-        Actor:SetActorLocation(Start + UnitZ * VerticalDistance)
-    end
-    State.mGrounded = false
-end
-
 local function MovePlayer(Step)
+    if Step <= 0 then
+        return
+    end
     local Forward = Vector.new(math.cos(State.mYaw), math.sin(State.mYaw), 0)
     local Right = Vector.new(-Forward.y, Forward.x, 0)
     local Direction = Forward * Axis(Key.W, Key.S) + Right * Axis(Key.D, Key.A)
@@ -286,14 +191,18 @@ local function MovePlayer(Step)
     end
 
     local Previous = Actor:GetActorLocation()
-    MoveHorizontal(Vector.new(State.mVelocity.x, State.mVelocity.y, 0) * Step)
-
     State.mVerticalSpeed = State.mVerticalSpeed - Settings.Gravity * Step
-    MoveVertical(State.mVerticalSpeed * Step)
+    local Delta = Vector.new(State.mVelocity.x, State.mVelocity.y, State.mVerticalSpeed) * Step
+    local Applied, HitBelow, HitAbove = Actor:MoveCapsuleController(Delta, Step)
+    assert(Applied, "The capsule controller could not move.")
+    State.mGrounded = HitBelow and State.mVerticalSpeed <= 0
+    if State.mGrounded or (HitAbove and State.mVerticalSpeed > 0) then
+        State.mVerticalSpeed = 0
+    end
 
     local Position = Actor:GetActorLocation()
     local Horizontal = Vector.new(Position.x - Previous.x, Position.y - Previous.y, 0)
-    State.mSpeed = Step > 0 and Horizontal:Length() / Step or 0
+    State.mSpeed = Horizontal:Length() / Step
 
     if Position.z < -10 then
         ResetPlayer()
@@ -327,6 +236,7 @@ function BeginPlay()
     State.mCamera = assert(World.FindActor("Follow Camera"), "The follow camera is missing.")
     assert(World.SetActiveCamera(State.mCamera), "The follow camera needs a camera component.")
     State.mSpawn = Actor:GetActorTransform()
+    assert(Actor:EnableCapsuleController(), "The third person character needs a capsule controller.")
 
     ResetPlayer()
     UpdateCamera(0)

@@ -6,7 +6,10 @@
 
 #include "Engine/Component/UCapsuleComponent.h"
 #include "Engine/FPrimitiveDrawInterface.h"
+#include "Engine/UWorld.h"
 #include "PhysicsRuntime/FKAggregateGeom.h"
+#include "PhysicsRuntime/FPhysicsScene.h"
+#include "PhysicsRuntime/PhysicsConversion.h"
 #include "Core/Archive.h"
 #include "Core/Literals.h"
 
@@ -16,9 +19,107 @@ using namespace Core::Literals;
 
 namespace Engine {
 
+    namespace {
+        class FCapsuleMoveFilter final : public physx::PxQueryFilterCallback {
+        public:
+            explicit FCapsuleMoveFilter(const AActor* Owner) : mOwner{Owner} {}
+
+            physx::PxQueryHitType::Enum preFilter(const physx::PxFilterData&, const physx::PxShape* Shape, const physx::PxRigidActor* Actor, physx::PxHitFlags&) override {
+                const auto Response{static_cast<PhysicsRuntime::ECollisionResponse>(Shape->getQueryFilterData().word0)};
+                if (Response != PhysicsRuntime::ECollisionResponse::Block) {
+                    return physx::PxQueryHitType::eNONE;
+                }
+                const auto* Body{PhysicsRuntime::FBodyInstance::FromPxActor(*Actor)};
+                const auto* Component{Body != nullptr ? Body->GetOwnerComponent() : nullptr};
+                if (mOwner != nullptr && Component != nullptr && Component->GetOwner() == mOwner) {
+                    return physx::PxQueryHitType::eNONE;
+                }
+                return physx::PxQueryHitType::eTOUCH;
+            }
+
+            physx::PxQueryHitType::Enum postFilter(const physx::PxFilterData&, const physx::PxQueryHit&) override {
+                return physx::PxQueryHitType::eNONE;
+            }
+
+        private:
+            const AActor* mOwner;
+        };
+    }
+
     Engine::UCapsuleComponent::UCapsuleComponent()
 		: mCapsuleHalfHeight{1_m},
 		  mCapsuleRadius{0.5_m} {
+    }
+
+    Engine::UCapsuleComponent::~UCapsuleComponent() = default;
+
+    bool Engine::UCapsuleComponent::EnableCharacterController() {
+        if (!IsPhysicsStateCreated()) {
+            return false;
+        }
+
+        if (!mUseCharacterController) {
+            mUseCharacterController = true;
+            RecreatePhysicsState();
+        }
+        return mCharacterController != nullptr;
+    }
+
+    bool Engine::UCapsuleComponent::SetTransform(const FTransform& Transform) {
+        const FTransform Previous{GetTransform()};
+        if (!Super::SetTransform(Transform)) {
+            return false;
+        }
+        if (mCharacterController != nullptr) {
+            if (!Previous.mScale.Equals(Transform.mScale)) {
+                RecreatePhysicsState();
+            } else if (Previous.mLocation != Transform.mLocation) {
+                const FVector& Center{Transform.mLocation};
+                mCharacterController->setPosition({Center.x, Center.y, Center.z});
+            }
+        }
+        return true;
+    }
+
+    bool Engine::UCapsuleComponent::MoveCharacterController(const FVector& Delta, Core::FTime ElapsedTime, FCapsuleMoveContacts* OutContacts) {
+        if (OutContacts != nullptr) {
+            *OutContacts = {};
+        }
+        if (mCharacterController == nullptr || !Delta.IsFinite() || !ElapsedTime.IsFinite() || ElapsedTime <= 0_s) {
+            return false;
+        }
+
+        constexpr float MinMoveDistance{0.0001f};
+        FCapsuleMoveFilter Filter{GetOwner()};
+        const auto Flags{mCharacterController->move(PhysicsRuntime::ToPxVec3(Delta), MinMoveDistance, ElapsedTime.GetBase(), physx::PxControllerFilters{nullptr, &Filter})};
+        if (OutContacts != nullptr) {
+            OutContacts->mHitBelow = Flags.isSet(physx::PxControllerCollisionFlag::eCOLLISION_DOWN);
+            OutContacts->mHitAbove = Flags.isSet(physx::PxControllerCollisionFlag::eCOLLISION_UP);
+        }
+
+        FTransform Transform{GetTransform()};
+        Transform.mLocation = PhysicsRuntime::ToFVector(physx::toVec3(mCharacterController->getPosition()));
+        return Super::SetTransform(Transform);
+    }
+
+    void Engine::UCapsuleComponent::OnCreatePhysicsState() {
+        if (mUseCharacterController) {
+            mCharacterController.reset(GetWorld()->GetPhysicsScene()->CreateCapsuleController(
+                GetTransform().mLocation, GetScaledCapsuleRadius(), GetScaledCapsuleHalfHeight()));
+            if (mCharacterController != nullptr) {
+                return;
+            }
+            mUseCharacterController = false;
+        }
+        Super::OnCreatePhysicsState();
+    }
+
+    void Engine::UCapsuleComponent::OnDestroyPhysicsState() {
+        if (mCharacterController != nullptr) {
+            mCharacterController.reset();
+        } else {
+            Super::OnDestroyPhysicsState();
+        }
     }
 
     void Engine::UCapsuleComponent::DrawShape(Engine::FPrimitiveDrawInterface& DrawInterface, const FVector& Color, float Opacity) const {

@@ -191,6 +191,7 @@ namespace PhysicsRuntime {
         Desc.upDirection = physx::PxVec3{0.0f, 0.0f, 1.0f};
         Desc.radius = Radius.GetBase();
         Desc.height = 2.0f * (HalfHeight - Radius).GetBase();
+        Desc.contactOffset = 0.02f;
         Desc.material = mRuntime->GetDefaultMaterial();
         if (!Desc.isValid()) {
             return nullptr;

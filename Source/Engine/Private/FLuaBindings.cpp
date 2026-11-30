@@ -10,6 +10,7 @@
 #include "Engine/Component/UActorComponent.h"
 #include "Engine/Component/UBillboardTextComponent.h"
 #include "Engine/Component/UCameraComponent.h"
+#include "Engine/Component/UCapsuleComponent.h"
 #include "Engine/Component/UPrimitiveComponent.h"
 #include "Engine/Component/UProjectileMovementComponent.h"
 #include "Engine/Component/USimpleVehicleMovementComponent.h"
@@ -484,6 +485,16 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     };
     Actor["GetActorLocation"] = [](const FActorRef& Ref) {
         return Ref.Resolve().GetActorLocation();
+    };
+    Actor["EnableCapsuleController"] = [](const FActorRef& Ref) {
+        auto* Capsule{CoreUObject::Cast<Engine::UCapsuleComponent>(Ref.Resolve().GetRootComponent())};
+        return Capsule != nullptr && Capsule->EnableCharacterController();
+    };
+    Actor["MoveCapsuleController"] = [](const FActorRef& Ref, const FVector& Delta, float DeltaSeconds) {
+        auto* Capsule{CoreUObject::Cast<Engine::UCapsuleComponent>(Ref.Resolve().GetRootComponent())};
+        Engine::FCapsuleMoveContacts Contacts{};
+        const bool Applied{Capsule != nullptr && Capsule->MoveCharacterController(Delta, Core::FTime::FromBase(DeltaSeconds), &Contacts)};
+        return std::tuple{Applied, Contacts.mHitBelow, Contacts.mHitAbove};
     };
     Actor["SetActorLocation"] = [](const FActorRef& Ref, const FVector& NewLocation, sol::optional<bool> Sweep) {
         if (!NewLocation.IsFinite()) {

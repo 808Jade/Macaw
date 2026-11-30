@@ -10,7 +10,16 @@
 #include "Core/Literals/UnitLiterals.h"
 #include "UCapsuleComponent.generated.h"
 
+namespace physx {
+    class PxCapsuleController;
+}
+
 namespace Engine {
+
+    struct FCapsuleMoveContacts {
+        bool mHitBelow{};
+        bool mHitAbove{};
+    };
 
     /**
      * @brief Z축 중심 선분과 반구를 가진 캡슐 충돌 컴포넌트입니다.
@@ -21,6 +30,15 @@ namespace Engine {
 
     public:
         UCapsuleComponent();
+        ~UCapsuleComponent() override;
+
+        /** @brief 현재 캡슐 크기와 중심으로 물리 바디를 캐릭터 컨트롤러로 교체합니다. */
+        bool EnableCharacterController();
+
+        bool SetTransform(const FTransform& Transform) override;
+
+        /** @brief 이동 후 중심을 컴포넌트에 반영하고, 요청하면 이번 이동의 아래쪽·위쪽 충돌을 반환합니다. */
+        bool MoveCharacterController(const FVector& Delta, Core::FTime ElapsedTime, FCapsuleMoveContacts* OutContacts = nullptr);
 
     public:
         /**
@@ -85,6 +103,9 @@ namespace Engine {
         void SetCapsuleRadius(Core::FLength InRadius);
 
     protected:
+        void OnCreatePhysicsState() override;
+        void OnDestroyPhysicsState() override;
+
         /**
          * @brief 월드 트랜스폼을 적용한 형상의 윤곽선을 수집합니다.
          * @param[in] DrawInterface 보조 선분을 추가할 프레임 수집기입니다.
@@ -99,6 +120,9 @@ namespace Engine {
         void UpdateBodySetup(PhysicsRuntime::FKAggregateGeom& Geometry) const override;
 
     private:
+        bool mUseCharacterController{};
+        std::unique_ptr<physx::PxCapsuleController, PhysicsRuntime::FPhysXRelease> mCharacterController{};
+
         // 반구를 포함한 높이
         /**
          * @brief 반구를 포함한 캡슐 반높이입니다.
