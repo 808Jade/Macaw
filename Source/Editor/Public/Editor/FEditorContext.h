@@ -812,6 +812,14 @@ namespace Editor {
         void DrawClothSimTest(Engine::FPrimitiveDrawInterface& DrawInterface, float Thickness) const;
 
         /**
+         * @brief 표시가 켜져 있으면 내비메시의 면과 바깥 경계를 그립니다.
+         * @details 빌드한 월드를 보고 있을 때만 그립니다.
+         * @param[in,out] DrawInterface 도형을 수집할 그리기 인터페이스입니다.
+         * @param[in] Thickness 기본 선분 두께이며 경계선은 더 굵게 그립니다.
+         */
+        void DrawNavMesh(Engine::FPrimitiveDrawInterface& DrawInterface, float Thickness) const;
+
+        /**
          * @brief 컴포넌트 천 시뮬레이션 결과를 뷰포트에 그릴지 반환합니다.
          * @return 그리면 true입니다.
          */
@@ -873,7 +881,7 @@ namespace Editor {
         void ExecuteAllowTearing(const Editor::FConsoleInvocation& Invocation);
 
         /**
-         * @brief 현재 월드의 형상으로 내비메시를 빌드하고 결과를 콘솔에 남깁니다. 실패하면 기존 내비메시를 유지합니다.
+         * @brief 현재 월드의 형상으로 내비메시를 빌드해 표시하고 결과를 콘솔에 남깁니다. 실패하면 기존 내비메시를 유지합니다.
          */
         void BuildNavMesh();
 
@@ -973,6 +981,21 @@ namespace Editor {
          * @brief 마지막으로 빌드한 내비메시이며, 빌드하지 않았으면 비어 있습니다.
          */
         Engine::FNavMesh mNavMesh{};
+
+        /**
+         * @brief mNavMesh에서 만든 표시용 도형입니다.
+         */
+        Engine::FNavMeshDebugGeometry mNavMeshGeometry{};
+
+        /**
+         * @brief 내비메시를 빌드한 월드이며, 다른 월드를 보고 있으면 표시하지 않습니다.
+         */
+        Engine::FWorldHandle mNavMeshWorld{};
+
+        /**
+         * @brief 내비메시를 뷰포트에 표시할지 여부입니다.
+         */
+        bool mShowNavMesh{};
 
         /**
          * @brief 격자 천 테스트의 시뮬레이션이며 꺼져 있으면 비어 있습니다.

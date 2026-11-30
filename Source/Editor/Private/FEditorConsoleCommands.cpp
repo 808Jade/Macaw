@@ -121,14 +121,20 @@ namespace Editor {
                 AddLog("Expected plane, cube or sphere.");
             }
         }});
-        mConsoleCommands.Register({"navmesh", {}, {}, [this](const Editor::FConsoleInvocation& Invocation) {
-            if (!Invocation.mArguments.empty()) {
+        mConsoleCommands.Register({"navmesh", "[hide]", {"hide"}, [this](const Editor::FConsoleInvocation& Invocation) {
+            std::istringstream Input{Core::FString{Invocation.mArguments}};
+            Core::FString Argument{};
+            Core::FString Extra{};
+            Input >> Argument >> Extra;
+
+            if (Argument.empty()) {
+                BuildNavMesh();
+            } else if (Argument == "hide" && Extra.empty()) {
+                mShowNavMesh = false;
+                AddLog("navmesh: hidden.");
+            } else {
                 AddLog(MakeUsage(Invocation));
-
-                return;
             }
-
-            BuildNavMesh();
         }});
 
         mConsoleCommands.Register({"Reload Shader", {}, {}, [this](const Editor::FConsoleInvocation& Invocation) {
@@ -491,7 +497,11 @@ namespace Editor {
 
         const auto Elapsed{std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - Start)};
 
-        AddLog("navmesh: " + std::to_string(Geometry.mIndices.size() / 3) + " triangles -> " + std::to_string(mNavMesh.GetPolygonCount()) + " polygons in " + std::to_string(Elapsed.count()) + " ms.");
+        mNavMeshGeometry = mNavMesh.GetDebugGeometry();
+        mNavMeshWorld = mWorld;
+        mShowNavMesh = true;
+
+        AddLog("navmesh:" + std::to_string(Geometry.mIndices.size() / 3) + " triangles -> " + std::to_string(mNavMesh.GetPolygonCount()) + " polygons in " + std::to_string(Elapsed.count()) + " ms.");
     }
 
     /**

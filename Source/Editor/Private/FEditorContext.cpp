@@ -2052,6 +2052,33 @@ namespace Editor {
     }
 
     /**
+     * @brief 내비메시의 면과 바깥 경계를 그립니다.
+     */
+    void Editor::FEditorContext::DrawNavMesh(Engine::FPrimitiveDrawInterface& DrawInterface, float Thickness) const {
+        if (!mShowNavMesh || !(mNavMeshWorld == mWorld)) {
+            return;
+        }
+
+        // 지면과 겹쳐 깜빡이거나 파묻히지 않게 띄웁니다.
+        const FVector Lift{0.0f, 0.0f, 0.05f};
+        const FVector FaceColor{0.15f, 0.75f, 0.2f};
+        const FVector BoundaryColor{0.0f, 0.25f, 0.05f};
+        constexpr float FaceOpacity{0.35f};
+
+        const Core::TArray<FVector>& Triangles{mNavMeshGeometry.mTriangles};
+
+        for (Index_t Index{}; Index + 2 < Triangles.size(); Index += 3) {
+            DrawInterface.DrawTriangle(Triangles[Index] + Lift, Triangles[Index + 1] + Lift, Triangles[Index + 2] + Lift, FaceColor, FaceOpacity, true);
+        }
+
+        const Core::TArray<FVector>& Edges{mNavMeshGeometry.mBoundaryEdges};
+
+        for (Index_t Index{}; Index + 1 < Edges.size(); Index += 2) {
+            DrawInterface.DrawLine(Edges[Index] + Lift, Edges[Index + 1] + Lift, BoundaryColor, true, Thickness * 3.0f);
+        }
+    }
+
+    /**
      * @brief 컴포넌트 천 시뮬레이션 결과를 뷰포트에 그릴지 반환합니다.
      */
     bool Editor::FEditorContext::IsClothDebugDrawEnabled() const {

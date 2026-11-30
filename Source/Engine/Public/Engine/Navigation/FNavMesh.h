@@ -7,6 +7,7 @@
 #pragma once
 
 #include "Core/Types.h"
+#include "Engine/Navigation/FNavMeshDebugGeometry.h"
 
 #include <memory>
 
@@ -77,6 +78,13 @@ namespace Engine {
          * @return 비소유 주소이며, 없으면 nullptr입니다.
          */
         const dtNavMesh* GetDetourNavMesh() const;
+
+        /**
+         * @brief 화면에 표시할 면과 폴리곤 변을 만듭니다.
+         * @return 엔진 좌표의 도형이며, 내비메시가 없으면 비어 있습니다.
+         * @note 호출할 때마다 새로 만들므로 매 프레임 호출하지 말고 결과를 보관해 사용합니다.
+         */
+        Engine::FNavMeshDebugGeometry GetDebugGeometry() const;
 
     private:
         /**
