@@ -193,9 +193,9 @@ local function MovePlayer(Step)
     local Previous = Actor:GetActorLocation()
     State.mVerticalSpeed = State.mVerticalSpeed - Settings.Gravity * Step
     local Delta = Vector.new(State.mVelocity.x, State.mVelocity.y, State.mVerticalSpeed) * Step
-    local Applied, HitBelow, HitAbove = Actor:MoveCapsuleController(Delta, Step)
+    local Applied, _, HitAbove, WalkableFloor = Actor:MoveCapsuleController(Delta, Step)
     assert(Applied, "The capsule controller could not move.")
-    State.mGrounded = HitBelow and State.mVerticalSpeed <= 0
+    State.mGrounded = WalkableFloor and State.mVerticalSpeed <= 0
     if State.mGrounded or (HitAbove and State.mVerticalSpeed > 0) then
         State.mVerticalSpeed = 0
     end

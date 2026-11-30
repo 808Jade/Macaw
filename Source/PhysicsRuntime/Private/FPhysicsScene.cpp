@@ -12,9 +12,12 @@
 #include "PhysicsRuntime/PhysicsConversion.h"
 #include "PhysicsRuntime/PhysicsStats.h"
 #include "Core/Log/Log.h"
+#include "Core/Literals/UnitLiterals.h"
 
 #include <algorithm>
 #include <cmath>
+
+using namespace Core::Literals;
 
 namespace PhysicsRuntime {
 
@@ -192,6 +195,11 @@ namespace PhysicsRuntime {
         Desc.radius = Radius.GetBase();
         Desc.height = 2.0f * (HalfHeight - Radius).GetBase();
         Desc.contactOffset = 0.02f;
+        // PhysX는 지면에서 contactOffset만큼 떠 있는 캡슐 밑면을 기준으로 단차를 잰다.
+        Desc.stepOffset = (0.4_m).GetBase() - Desc.contactOffset;
+        Desc.climbingMode = physx::PxCapsuleClimbingMode::eCONSTRAINED;
+        Desc.slopeLimit = std::cos((45_deg).GetBase());
+        Desc.nonWalkableMode = physx::PxControllerNonWalkableMode::ePREVENT_CLIMBING_AND_FORCE_SLIDING;
         Desc.material = mRuntime->GetDefaultMaterial();
         if (!Desc.isValid()) {
             return nullptr;

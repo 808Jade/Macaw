@@ -20,6 +20,22 @@ using namespace Core::Literals;
 namespace Engine {
 
     namespace {
+        physx::PxVec3 GetFloorNormal(const physx::PxCapsuleController& Controller) {
+            physx::PxControllerState State{};
+            Controller.getState(State);
+            if (State.touchedShape == nullptr || State.touchedActor == nullptr) {
+                return State.standOnAnotherCCT || State.standOnObstacle ? Controller.getUpDirection() : physx::PxVec3{0.0f};
+            }
+
+            // 아래쪽 충돌에는 급경사도 포함된다. 실제로 딛고 있는 형상의 표면 법선을 확인한다.
+            const auto Center{physx::toVec3(Controller.getPosition())};
+            const auto Up{Controller.getUpDirection()};
+            const float ProbeLength{Controller.getHeight() + 2.0f * (Controller.getRadius() + Controller.getContactOffset())};
+            physx::PxRaycastHit Hit{};
+            return physx::PxShapeExt::raycast(*State.touchedShape, *State.touchedActor, Center, -Up, ProbeLength, physx::PxHitFlag::eNORMAL, 1, &Hit)
+                ? Hit.normal : physx::PxVec3{0.0f};
+        }
+
         class FCapsuleMoveFilter final : public physx::PxQueryFilterCallback {
         public:
             explicit FCapsuleMoveFilter(const AActor* Owner) : mOwner{Owner} {}
@@ -76,6 +92,7 @@ namespace Engine {
             } else if (Previous.mLocation != Transform.mLocation) {
                 const FVector& Center{Transform.mLocation};
                 mCharacterController->setPosition({Center.x, Center.y, Center.z});
+                mSteepFloorNormal = {};
             }
         }
         return true;
@@ -91,10 +108,23 @@ namespace Engine {
 
         constexpr float MinMoveDistance{0.0001f};
         FCapsuleMoveFilter Filter{GetOwner()};
-        const auto Flags{mCharacterController->move(PhysicsRuntime::ToPxVec3(Delta), MinMoveDistance, ElapsedTime.GetBase(), physx::PxControllerFilters{nullptr, &Filter})};
+        auto Displacement{PhysicsRuntime::ToPxVec3(Delta)};
+        if (Delta.z <= 0.0f && mSteepFloorNormal.z > 0.0f) {
+            const auto Normal{PhysicsRuntime::ToPxVec3(mSteepFloorNormal)};
+            const auto Downhill{physx::PxVec3{Normal.x, Normal.y, 0.0f}.getNormalized()};
+            // 오르막 입력을 제거하고 수직 낙하량을 경사면을 따라 내려가는 변위로 투영한다.
+            Displacement -= Downhill * std::min(0.0f, Displacement.dot(Downhill));
+            Displacement -= Normal * (Delta.z * Normal.z);
+        }
+        const auto Flags{mCharacterController->move(Displacement, MinMoveDistance, ElapsedTime.GetBase(), physx::PxControllerFilters{nullptr, &Filter})};
+        const bool HitBelow{Flags.isSet(physx::PxControllerCollisionFlag::eCOLLISION_DOWN)};
+        const auto FloorNormal{HitBelow ? GetFloorNormal(*mCharacterController) : physx::PxVec3{0.0f}};
+        const bool Walkable{FloorNormal.z >= mCharacterController->getSlopeLimit()};
+        mSteepFloorNormal = Walkable ? FVector{} : PhysicsRuntime::ToFVector(FloorNormal);
         if (OutContacts != nullptr) {
-            OutContacts->mHitBelow = Flags.isSet(physx::PxControllerCollisionFlag::eCOLLISION_DOWN);
+            OutContacts->mHitBelow = HitBelow;
             OutContacts->mHitAbove = Flags.isSet(physx::PxControllerCollisionFlag::eCOLLISION_UP);
+            OutContacts->mWalkableFloor = Walkable;
         }
 
         FTransform Transform{GetTransform()};
@@ -115,6 +145,7 @@ namespace Engine {
     }
 
     void Engine::UCapsuleComponent::OnDestroyPhysicsState() {
+        mSteepFloorNormal = {};
         if (mCharacterController != nullptr) {
             mCharacterController.reset();
         } else {

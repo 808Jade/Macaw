@@ -494,7 +494,7 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
         auto* Capsule{CoreUObject::Cast<Engine::UCapsuleComponent>(Ref.Resolve().GetRootComponent())};
         Engine::FCapsuleMoveContacts Contacts{};
         const bool Applied{Capsule != nullptr && Capsule->MoveCharacterController(Delta, Core::FTime::FromBase(DeltaSeconds), &Contacts)};
-        return std::tuple{Applied, Contacts.mHitBelow, Contacts.mHitAbove};
+        return std::tuple{Applied, Contacts.mHitBelow, Contacts.mHitAbove, Contacts.mWalkableFloor};
     };
     Actor["SetActorLocation"] = [](const FActorRef& Ref, const FVector& NewLocation, sol::optional<bool> Sweep) {
         if (!NewLocation.IsFinite()) {

@@ -19,6 +19,7 @@ namespace Engine {
     struct FCapsuleMoveContacts {
         bool mHitBelow{};
         bool mHitAbove{};
+        bool mWalkableFloor{};
     };
 
     /**
@@ -121,6 +122,7 @@ namespace Engine {
 
     private:
         bool mUseCharacterController{};
+        FVector mSteepFloorNormal{};
         std::unique_ptr<physx::PxCapsuleController, PhysicsRuntime::FPhysXRelease> mCharacterController{};
 
         // 반구를 포함한 높이
