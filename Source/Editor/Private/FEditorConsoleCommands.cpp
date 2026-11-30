@@ -12,8 +12,6 @@
 #include "Editor/FEditorViewport.h"
 #include "Engine/EPrimitiveType.h"
 #include "Engine/Navigation/FNavAgentLocation.h"
-#include "Engine/Navigation/FNavGeometryCollector.h"
-#include "Engine/Navigation/FNavMeshBuilder.h"
 #include "Engine/UWorld.h"
 #include "RenderCore/IRendererModule.h"
 
@@ -497,7 +495,7 @@ namespace Editor {
      * @brief 현재 월드의 형상으로 내비메시를 빌드합니다.
      */
     void Editor::FEditorContext::BuildNavMesh() {
-        const Engine::UWorld* World{GetWorld()};
+        Engine::UWorld* World{GetWorld()};
 
         if (World == nullptr) {
             AddLog("navmesh: there is no world.");
@@ -506,23 +504,23 @@ namespace Editor {
         }
 
         const auto Start{std::chrono::steady_clock::now()};
-        const Engine::FNavGeometry Geometry{Engine::FNavGeometryCollector::Collect(*World)};
+        std::size_t TriangleCount{};
         Core::FString Error{};
 
-        if (!Engine::FNavMeshBuilder::Build(Geometry, Engine::FNavMeshBuildSettings{}, mNavMesh, Error)) {
-            AddLog("navmesh: build failed. " + Error + " (" + std::to_string(Geometry.mIndices.size() / 3) + " triangles)");
+        if (!World->BuildNavMesh(Error, &TriangleCount)) {
+            AddLog("navmesh: build failed. " + Error + " (" + std::to_string(TriangleCount) + " triangles)");
 
             return;
         }
 
         const auto Elapsed{std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - Start)};
 
-        mNavMeshGeometry = mNavMesh.GetDebugGeometry();
+        mNavMeshGeometry = World->GetNavMesh().GetDebugGeometry();
         mNavMeshWorld = mWorld;
         mShowNavMesh = true;
         mNavPath = {};
 
-        AddLog("navmesh:" + std::to_string(Geometry.mIndices.size() / 3) + " triangles -> " + std::to_string(mNavMesh.GetPolygonCount()) + " polygons in " + std::to_string(Elapsed.count()) + " ms.");
+        AddLog("navmesh:" + std::to_string(TriangleCount) + " triangles -> " + std::to_string(World->GetNavMesh().GetPolygonCount()) + " polygons in " + std::to_string(Elapsed.count()) + " ms.");
     }
 
     /**
@@ -532,7 +530,10 @@ namespace Editor {
         // 실패한 요청 뒤에 이전 경로가 남아 새 결과처럼 보이지 않게 먼저 지웁니다.
         mNavPath = {};
 
-        if (!mNavMesh.IsValid() || !(mNavMeshWorld == mWorld)) {
+        Engine::UWorld* World{GetWorld()};
+
+        // FindPath는 내비메시가 없으면 스스로 빌드하므로, 화면 표시와 어긋나지 않게 먼저 확인합니다.
+        if (World == nullptr || !World->GetNavMesh().IsValid() || !(mNavMeshWorld == mWorld)) {
             AddLog("navpath: run navmesh first.");
 
             return;
@@ -557,7 +558,7 @@ namespace Editor {
             return Text.str();
         }};
 
-        mNavPath = mNavMesh.FindPath(Start, End);
+        mNavPath = World->FindPath(Start, End);
 
         if (mNavPath.mStatus == Engine::ENavPathStatus::StartOffMesh) {
             AddLog("navpath: no navmesh near the start foot " + Describe(Start) + ".");

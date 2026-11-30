@@ -17,6 +17,7 @@
 #include "Engine/FWorldHandle.h"
 #include "Engine/Tick/FTickTaskManager.h"
 #include "Engine/FWindField.h"
+#include "Engine/Navigation/FNavMesh.h"
 
 #include <utility>
 
@@ -407,6 +408,29 @@ namespace Engine {
         Engine::AActor* FindActor(const Core::FString& Name) const;
 
         /**
+         * @brief 현재 고정 형상으로 내비메시를 빌드합니다.
+         * @param[out] Error 실패한 이유입니다.
+         * @param[out] TriangleCount 수집한 삼각형 수를 받으며 필요 없으면 nullptr입니다.
+         * @return 성공하면 true입니다. 실패하면 기존 내비메시를 유지합니다.
+         */
+        bool BuildNavMesh(Core::FString& Error, std::size_t* TriangleCount = nullptr);
+
+        /**
+         * @brief 월드의 내비메시를 반환합니다.
+         * @return 빌드하지 않았으면 IsValid()가 false인 내비메시입니다.
+         */
+        const Engine::FNavMesh& GetNavMesh() const;
+
+        /**
+         * @brief 두 발 위치 사이의 경로를 구하며, 내비메시가 없으면 먼저 빌드합니다.
+         * @param[in] Start 출발 발 위치입니다.
+         * @param[in] End 도착 발 위치입니다.
+         * @return 상태와 경로점입니다.
+         * @note 자동 빌드가 실패하면 다시 시도하지 않고 NoNavMesh를 반환합니다.
+         */
+        Engine::FNavPath FindPath(const FVector& Start, const FVector& End);
+
+        /**
          * @brief 종속 객체를 역순으로 정리하고 여러 번 호출해도 안전한 종료 상태로 만듭니다.
          */
         void Shutdown();
@@ -598,6 +622,16 @@ namespace Engine {
          * @brief 월드의 바람 원천을 모아 위치별 바람 속도를 계산하는 바람장입니다.
          */
         Engine::FWindField mWindField{};
+
+        /**
+         * @brief 이 월드의 형상으로 빌드한 내비메시입니다. 저장하거나 복제하지 않습니다.
+         */
+        Engine::FNavMesh mNavMesh{};
+
+        /**
+         * @brief 자동 빌드가 실패해 FindPath에서 다시 시도하지 않는 상태입니다.
+         */
+        bool mNavMeshBuildFailed{};
 
         /**
          * @brief 아직 고정 스텝으로 진행하지 않은 물리 시간(초)입니다.

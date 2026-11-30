@@ -34,6 +34,10 @@
 #include "Core/Math/FRay.h"
 #include "Asset/FMeshData.h"
 #include "Engine/FSceneInterface.h"
+#include "Engine/Navigation/FNavGeometry.h"
+#include "Engine/Navigation/FNavGeometryCollector.h"
+#include "Engine/Navigation/FNavMeshBuildSettings.h"
+#include "Engine/Navigation/FNavMeshBuilder.h"
 #include "Engine/EPrimitiveType.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/NewObject.h"
@@ -627,6 +631,45 @@ namespace Engine {
     }
 
     /**
+     * @brief 현재 고정 형상으로 내비메시를 빌드합니다.
+     */
+    bool Engine::UWorld::BuildNavMesh(Core::FString& Error, std::size_t* TriangleCount) {
+        const Engine::FNavGeometry Geometry{Engine::FNavGeometryCollector::Collect(*this)};
+
+        if (TriangleCount != nullptr) {
+            *TriangleCount = Geometry.mIndices.size() / 3;
+        }
+
+        return Engine::FNavMeshBuilder::Build(Geometry, Engine::FNavMeshBuildSettings{}, mNavMesh, Error);
+    }
+
+    /**
+     * @brief 월드의 내비메시를 반환합니다.
+     */
+    const Engine::FNavMesh& Engine::UWorld::GetNavMesh() const {
+        return mNavMesh;
+    }
+
+    /**
+     * @brief 두 발 위치 사이의 경로를 구합니다.
+     */
+    Engine::FNavPath Engine::UWorld::FindPath(const FVector& Start, const FVector& End) {
+        // 실행 월드는 복제하거나 불러온 직후라 내비메시가 없으므로 처음 물을 때 만듭니다.
+        if (!mNavMesh.IsValid() && !mNavMeshBuildFailed) {
+            Core::FString Error{};
+
+            if (BuildNavMesh(Error)) {
+                MACAW_LOG(LogWorld, Log, "Built the navigation mesh with {} polygons.", mNavMesh.GetPolygonCount());
+            } else {
+                mNavMeshBuildFailed = true;
+                MACAW_LOG(LogWorld, Warning, "Cannot build the navigation mesh: {}", Error);
+            }
+        }
+
+        return mNavMesh.FindPath(Start, End);
+    }
+
+    /**
      * @brief 종속 객체를 역순으로 정리하고 여러 번 호출해도 안전한 종료 상태로 만듭니다.
      */
     void Engine::UWorld::Shutdown() {
@@ -709,6 +752,10 @@ namespace Engine {
         mPlayState = Engine::EWorldPlayState::Starting;
         mTime = {};
         mTickCount = 0;
+
+        // 이전 실행 때의 형상으로 만든 내비메시가 남지 않게 비웁니다.
+        mNavMesh = Engine::FNavMesh{};
+        mNavMeshBuildFailed = false;
 
         // 액터의 BeginPlay에서 강체를 다룰 수 있도록 물리 장면을 먼저 만듭니다. 실패하면 물리 없이 진행합니다.
         CreatePhysicsScene();

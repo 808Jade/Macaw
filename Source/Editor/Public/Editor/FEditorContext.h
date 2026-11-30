@@ -14,7 +14,8 @@
 #include "CoreUObject/Reflection/FPropertyValue.h"
 #include "Engine/FWorldHandle.h"
 #include "Engine/FEditorCameraState.h"
-#include "Engine/Navigation/FNavMesh.h"
+#include "Engine/Navigation/FNavMeshDebugGeometry.h"
+#include "Engine/Navigation/FNavPath.h"
 
 #include <filesystem>
 #include <functional>
@@ -984,12 +985,7 @@ namespace Editor {
         Engine::UEngine* mEngine{};
 
         /**
-         * @brief 마지막으로 빌드한 내비메시이며, 빌드하지 않았으면 비어 있습니다.
-         */
-        Engine::FNavMesh mNavMesh{};
-
-        /**
-         * @brief mNavMesh에서 만든 표시용 도형입니다.
+         * @brief 마지막으로 빌드한 월드 내비메시의 표시용 도형입니다.
          */
         Engine::FNavMeshDebugGeometry mNavMeshGeometry{};
 

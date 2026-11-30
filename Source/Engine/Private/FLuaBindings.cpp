@@ -17,6 +17,7 @@
 #include "Engine/Component/UStaticMeshComponent.h"
 #include "Engine/Component/UVehicleMovementComponent.h"
 #include "Engine/FWorldHit.h"
+#include "Engine/Navigation/FNavAgentLocation.h"
 #include "Engine/UWorld.h"
 #include "PhysicsRuntime/FPhysicsRuntime.h"
 #include "PhysicsRuntime/FVehicleManager.h"
@@ -49,6 +50,23 @@ namespace {
             return *Movement;
         }
         throw sol::error{"Actor needs a Projectile Movement component for Velocity"};
+    }
+
+    const char* GetNavPathStatusName(Engine::ENavPathStatus Status) {
+        switch (Status) {
+        case Engine::ENavPathStatus::Complete:
+            return "Complete";
+        case Engine::ENavPathStatus::Partial:
+            return "Partial";
+        case Engine::ENavPathStatus::NoNavMesh:
+            return "NoNavMesh";
+        case Engine::ENavPathStatus::StartOffMesh:
+            return "StartOffMesh";
+        case Engine::ENavPathStatus::EndOffMesh:
+            return "EndOffMesh";
+        default:
+            return "Failed";
+        }
     }
 
     physx::PxShape* GetSinglePhysicsShape(const Engine::UPrimitiveComponent* Component) {
@@ -485,6 +503,10 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     Actor["GetActorLocation"] = [](const FActorRef& Ref) {
         return Ref.Resolve().GetActorLocation();
     };
+    // 길찾기에 쓰는 발 위치이며 메시와 충돌 도형 경계의 바닥 중심입니다.
+    Actor["GetFootLocation"] = [](const FActorRef& Ref) {
+        return Engine::FNavAgentLocation::FindFootLocation(Ref.Resolve());
+    };
     Actor["SetActorLocation"] = [](const FActorRef& Ref, const FVector& NewLocation, sol::optional<bool> Sweep) {
         if (!NewLocation.IsFinite()) {
             throw sol::error{"Invalid actor location"};
@@ -570,6 +592,20 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     };
     World["Raycast"] = [this](const FVector& Origin, const FVector& Direction, const sol::optional<FActorRef>& Ignored) {
         return mWorld.Raycast(Origin, Direction, Ignored ? &Ignored->Resolve() : nullptr);
+    };
+    // 발 위치 두 곳을 받아 점 목록과 상태 문자열을 돌려줍니다. 점은 Complete와 Partial에서만 있습니다.
+    World["FindPath"] = [this](const FVector& Start, const FVector& End, sol::this_state State) {
+        if (!Start.IsFinite() || !End.IsFinite()) {
+            throw sol::error{"Invalid path position"};
+        }
+
+        const Engine::FNavPath Path{mWorld.FindPath(Start, End)};
+        sol::table Points = sol::state_view{State}.create_table();
+        for (Index_t Index{}; Index < Path.mPoints.size(); ++Index) {
+            Points[Index + 1] = Path.mPoints[Index];
+        }
+
+        return std::make_tuple(Points, Core::FString{GetNavPathStatusName(Path.mStatus)});
     };
     World["SetActiveCamera"] = [this](const FActorRef& Ref) {
         auto* Camera{static_cast<Engine::UCameraComponent*>(FindComponent(Ref.Resolve(), Engine::UCameraComponent::StaticClass()))};
