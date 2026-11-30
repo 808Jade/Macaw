@@ -13,6 +13,7 @@
 #include "Engine/FSceneViewFamily.h"
 #include "Engine/EPrimitiveType.h"
 #include "Engine/EEditorMesh.h"
+#include "Engine/FSplatSceneData.h"
 #include "RenderCore/FRenderStats.h"
 #include "RenderCore/TConstantBuffer.h"
 #include "RenderCore/TInstanceBuffer.h"
@@ -52,6 +53,7 @@ namespace Renderer {
     struct FMeshDrawCommand;
     struct FMeshInstanceData;
     struct FEditorMeshConstants;
+    struct FSplatConstants;
     class FMeshPass;
     class FShadowDepthPass;
     class FOpaqueMeshPass;
@@ -433,6 +435,23 @@ namespace Renderer {
         Uint32 SubmitMeshCommands(ID3D11RasterizerState* Rasterizer, Renderer::EMeshPass Pass, std::span<const Renderer::FMeshDrawCommand> Commands, bool MarkDecalReceivers);
         ID3D11BlendState* GetTranslucencyBlendState(const Asset::UMaterial* Material) const;
 
+        /**
+         * @brief 스플랫 지형 한 개의 맵·레이어 텍스처(t10~t18), Clamp 샘플러(s2), 상수(b6)를 바인딩합니다. 비어 있는 텍스처는 중립 기본 텍스처로 대신합니다.
+         * @param[in] Splat 프록시가 복사해 둔 스플랫 텍스처와 상수입니다.
+         */
+        void BindSplatResources(const Engine::FSplatSceneData& Splat);
+
+        /**
+         * @brief BindSplatResources가 연결한 텍스처 슬롯 t10~t18을 비웁니다.
+         */
+        void UnbindSplatResources();
+
+        /**
+         * @brief 스플랫 지형의 상수 버퍼, Clamp 샘플러, 중립 기본 텍스처를 만듭니다.
+         * @return 모두 만들면 true입니다.
+         */
+        bool CreateSplatResources();
+
     private:
 
         /**
@@ -506,6 +525,31 @@ namespace Renderer {
          * @brief 머티리얼 텍스처용 반복 샘플러입니다.
          */
         Microsoft::WRL::ComPtr<ID3D11SamplerState> mMaterialSampler{};
+
+        /**
+         * @brief 스플랫 맵용 Clamp 샘플러(s2)입니다.
+         */
+        Microsoft::WRL::ComPtr<ID3D11SamplerState> mSplatMapSampler{};
+
+        /**
+         * @brief 스플랫 지형의 상수 버퍼(b6)입니다.
+         */
+        RenderCore::TConstantBuffer<Renderer::FSplatConstants> mSplatBuffer{};
+
+        /**
+         * @brief 스플랫 맵이 없을 때 쓰는 1×1 선형 텍스처이며 레이어 0만 보이게 합니다.
+         */
+        std::unique_ptr<Asset::UTexture2D> mDefaultSplatMap{};
+
+        /**
+         * @brief 레이어 Albedo가 없을 때 쓰는 1×1 회색 sRGB 텍스처입니다.
+         */
+        std::unique_ptr<Asset::UTexture2D> mDefaultLayerAlbedo{};
+
+        /**
+         * @brief 레이어 노멀이 없을 때 쓰는 1×1 평평한 선형 텍스처(128,128,255)입니다.
+         */
+        std::unique_ptr<Asset::UTexture2D> mDefaultLayerNormal{};
 
         /**
          * @brief 셰이더와 양면 정책별 파이프라인 캐시입니다.

@@ -192,6 +192,18 @@ namespace RenderCore {
         static RenderCore::UShader* GetUnlit();
 
         /**
+         * @brief 내장 SplatBasic 셰이더 객체를 반환합니다. 스플랫 맵으로 네 레이어의 Albedo와 노멀을 블렌드합니다.
+         * @return 프로세스에서 공유하는 내장 SplatBasic 셰이더의 비소유 주소입니다.
+         */
+        static RenderCore::UShader* GetSplatBasic();
+
+        /**
+         * @brief 내장 SplatExtended 셰이더 객체를 반환합니다. SplatBasic에 눈·젖음 같은 추가 기능을 더합니다.
+         * @return 프로세스에서 공유하는 내장 SplatExtended 셰이더의 비소유 주소입니다.
+         */
+        static RenderCore::UShader* GetSplatExtended();
+
+        /**
          * @brief GUID에 해당하는 내장 셰이더를 조회합니다.
          * @param[in] Guid 조회할 셰이더의 GUID입니다.
          * @return 대응하는 내장 셰이더의 비소유 주소이며, 일치하지 않으면 nullptr입니다.
