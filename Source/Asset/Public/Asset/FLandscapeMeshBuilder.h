@@ -15,6 +15,70 @@ namespace Asset {
     class FHeightmap;
 
     /**
+     * @brief 컴포넌트 하나를 그릴 LOD와 네 경계 변의 LOD입니다.
+     * @details 변의 LOD(EdgeLOD)는 언리얼과 같이 max(내 LOD, 그 변 이웃의 LOD)입니다. 변의 LOD가 내 LOD보다 크면
+     *          그 변의 경계 정점을 이웃의 거친 격자에 붙여 crack을 막습니다. 변 순서는 정점 좌표 기준 -X, +X, -Y, +Y입니다.
+     * @ingroup Asset
+     */
+    struct FLandscapeComponentLOD {
+    public:
+        /**
+         * @brief 정점 X 좌표가 0인 변의 번호입니다.
+         */
+        static constexpr Index_t EdgeMinX{0};
+
+        /**
+         * @brief 정점 X 좌표가 컴포넌트 크기인 변의 번호입니다.
+         */
+        static constexpr Index_t EdgeMaxX{1};
+
+        /**
+         * @brief 정점 Y 좌표가 0인 변의 번호입니다.
+         */
+        static constexpr Index_t EdgeMinY{2};
+
+        /**
+         * @brief 정점 Y 좌표가 컴포넌트 크기인 변의 번호입니다.
+         */
+        static constexpr Index_t EdgeMaxY{3};
+
+        /**
+         * @brief 컴포넌트 내부를 그리는 LOD입니다.
+         */
+        Uint32 mLOD{};
+
+        /**
+         * @brief 변마다 경계 정점을 붙일 LOD이며 mLOD 이상입니다.
+         */
+        Core::TStaticArray<Uint32, 4> mEdgeLODs{};
+
+        /**
+         * @brief 네 변이 모두 내부와 같은 LOD여서 경계를 바꿀 필요가 없는지 반환합니다.
+         * @return 모든 변의 LOD가 mLOD와 같으면 true입니다.
+         */
+        bool HasUniformEdges() const {
+            return mEdgeLODs[0] == mLOD && mEdgeLODs[1] == mLOD && mEdgeLODs[2] == mLOD && mEdgeLODs[3] == mLOD;
+        }
+
+        /**
+         * @brief 이 LOD 조합을 인덱스 변형 캐시의 키 하나로 묶습니다.
+         * @return LOD마다 4bit를 쓰는 키입니다.
+         */
+        Uint32 MakeKey() const {
+            return mLOD | (mEdgeLODs[0] << 4) | (mEdgeLODs[1] << 8) | (mEdgeLODs[2] << 12) | (mEdgeLODs[3] << 16);
+        }
+
+        /**
+         * @brief 네 변이 모두 같은 LOD인 조합을 만듭니다.
+         * @param LOD 내부와 네 변의 LOD입니다.
+         * @return 경계를 바꾸지 않는 LOD 조합입니다.
+         */
+        static FLandscapeComponentLOD MakeUniform(Uint32 LOD) {
+            return {LOD, {LOD, LOD, LOD, LOD}};
+        }
+    };
+
+    /**
      * @brief 지형 컴포넌트 하나를 서브섹션 단위 격자 메시로 만듭니다.
      * @ingroup Asset
      */
@@ -39,12 +103,16 @@ namespace Asset {
          * @details Geo-mipmapping의 LOD L은 정점을 2^L 간격으로 건너뛰어 이은 격자입니다. 정점 배치는 BuildComponent와 같으므로
          *          (서브섹션마다 (SubsectionSizeQuads + 1)² 정점, 행 우선) 모든 컴포넌트가 이 인덱스를 공유할 수 있습니다.
          *          삼각형 순서는 LOD 0과 같은 TL·TR·BR / TL·BR·BL입니다.
+         *
+         *          변의 LOD가 내부 LOD보다 크면 그 변 위 정점의 변 방향 좌표를 2^EdgeLOD의 배수로 내려(floor) 이웃의 거친 정점에 붙입니다.
+         *          경계가 이웃과 같은 정점을 잇는 같은 직선이 되어 T-junction과 crack이 사라집니다. 정점이 변을 따라서만 움직이므로
+         *          삼각형이 뒤집히지 않으며, 두 인덱스가 같아져 면적이 0이 된 삼각형은 넣지 않습니다.
          * @param SubsectionSizeQuads LandscapeDataAccess::IsValidSubsectionSizeQuads를 만족하는 쿼드 수입니다.
          * @param NumSubsections 컴포넌트 한 축의 서브섹션 수이며 1 또는 2입니다.
-         * @param LOD GetLODCount보다 작은 LOD 번호입니다.
+         * @param LOD 내부 LOD와 변의 LOD이며, 모두 GetLODCount보다 작고 변의 LOD는 내부 LOD 이상이어야 합니다.
          * @param[in,out] Indices 인덱스를 덧붙일 배열입니다.
          */
-        static void AppendLODIndices(Uint32 SubsectionSizeQuads, Uint32 NumSubsections, Uint32 LOD, Core::TArray<Uint32>& Indices);
+        static void AppendLODIndices(Uint32 SubsectionSizeQuads, Uint32 NumSubsections, const Asset::FLandscapeComponentLOD& LOD, Core::TArray<Uint32>& Indices);
 
         /**
          * @brief 하이트맵의 지정한 컴포넌트 영역으로 위치·법선·탄젠트·UV·인덱스를 채웁니다.

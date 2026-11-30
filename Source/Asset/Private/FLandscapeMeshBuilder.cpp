@@ -35,25 +35,64 @@ namespace Asset {
     /**
      * @brief 컴포넌트 하나를 한 LOD로 그리는 삼각형 인덱스를 뒤에 덧붙입니다.
      */
-    void Asset::FLandscapeMeshBuilder::AppendLODIndices(Uint32 SubsectionSizeQuads, Uint32 NumSubsections, Uint32 LOD, Core::TArray<Uint32>& Indices) {
+    void Asset::FLandscapeMeshBuilder::AppendLODIndices(Uint32 SubsectionSizeQuads, Uint32 NumSubsections, const Asset::FLandscapeComponentLOD& LOD, Core::TArray<Uint32>& Indices) {
+        using FEdge = Asset::FLandscapeComponentLOD;
+
         const Uint32 SubsectionSizeVerts{SubsectionSizeQuads + 1};
-        const Uint32 Step{1u << LOD};
+        const Uint32 ComponentSizeQuads{SubsectionSizeQuads * NumSubsections};
+        const Uint32 Step{1u << LOD.mLOD};
         const Uint32 LODQuads{SubsectionSizeQuads / Step};
+
+        // Value를 2^EdgeLOD의 배수로 내립니다. 서브섹션 경계는 모든 LOD 간격의 배수이므로 같은 서브섹션 안에 머뭅니다.
+        const auto Snap{[](Uint32 Value, Uint32 EdgeLOD) {
+            return (Value >> EdgeLOD) << EdgeLOD;
+        }};
 
         Indices.reserve(Indices.size() + static_cast<std::size_t>(NumSubsections) * NumSubsections * LODQuads * LODQuads * 6);
 
-        for (Uint32 SubIndex{}; SubIndex < NumSubsections * NumSubsections; ++SubIndex) {
-            const Uint32 SubsectionBaseVertex{SubIndex * SubsectionSizeVerts * SubsectionSizeVerts};
+        for (Uint32 SubY{}; SubY < NumSubsections; ++SubY) {
+            for (Uint32 SubX{}; SubX < NumSubsections; ++SubX) {
+                const Uint32 SubsectionBaseVertex{(SubY * NumSubsections + SubX) * SubsectionSizeVerts * SubsectionSizeVerts};
+                const Uint32 SubsectionX{SubX * SubsectionSizeQuads};
+                const Uint32 SubsectionY{SubY * SubsectionSizeQuads};
 
-            // 쿼드 한 칸이 Step개의 원래 쿼드를 덮도록 정점을 Step 간격으로 건너뜁니다.
-            for (Uint32 QuadY{}; QuadY < LODQuads; ++QuadY) {
-                for (Uint32 QuadX{}; QuadX < LODQuads; ++QuadX) {
-                    const Uint32 TopLeft{SubsectionBaseVertex + QuadY * Step * SubsectionSizeVerts + QuadX * Step};
-                    const Uint32 TopRight{TopLeft + Step};
-                    const Uint32 BottomLeft{TopLeft + Step * SubsectionSizeVerts};
-                    const Uint32 BottomRight{BottomLeft + Step};
+                // 컴포넌트 좌표 (X, Y)의 정점을, 경계 변 위에 있으면 그 변의 LOD 격자로 붙인 뒤 이 서브섹션의 정점 번호로 바꿉니다.
+                const auto GetVertex{[&](Uint32 X, Uint32 Y) {
+                    if (X == 0) {
+                        Y = Snap(Y, LOD.mEdgeLODs[FEdge::EdgeMinX]);
+                    } else if (X == ComponentSizeQuads) {
+                        Y = Snap(Y, LOD.mEdgeLODs[FEdge::EdgeMaxX]);
+                    }
 
-                    Indices.insert(Indices.end(), {TopLeft, TopRight, BottomRight, TopLeft, BottomRight, BottomLeft});
+                    if (Y == 0) {
+                        X = Snap(X, LOD.mEdgeLODs[FEdge::EdgeMinY]);
+                    } else if (Y == ComponentSizeQuads) {
+                        X = Snap(X, LOD.mEdgeLODs[FEdge::EdgeMaxY]);
+                    }
+
+                    return SubsectionBaseVertex + (Y - SubsectionY) * SubsectionSizeVerts + (X - SubsectionX);
+                }};
+
+                const auto AddTriangle{[&Indices](Uint32 First, Uint32 Second, Uint32 Third) {
+                    // 붙이기로 두 정점이 같아진 삼각형은 면적이 0이므로 그리지 않습니다.
+                    if (First != Second && Second != Third && Third != First) {
+                        Indices.insert(Indices.end(), {First, Second, Third});
+                    }
+                }};
+
+                // 쿼드 한 칸이 Step개의 원래 쿼드를 덮도록 정점을 Step 간격으로 건너뜁니다.
+                for (Uint32 QuadY{}; QuadY < LODQuads; ++QuadY) {
+                    for (Uint32 QuadX{}; QuadX < LODQuads; ++QuadX) {
+                        const Uint32 X0{SubsectionX + QuadX * Step};
+                        const Uint32 Y0{SubsectionY + QuadY * Step};
+                        const Uint32 TopLeft{GetVertex(X0, Y0)};
+                        const Uint32 TopRight{GetVertex(X0 + Step, Y0)};
+                        const Uint32 BottomLeft{GetVertex(X0, Y0 + Step)};
+                        const Uint32 BottomRight{GetVertex(X0 + Step, Y0 + Step)};
+
+                        AddTriangle(TopLeft, TopRight, BottomRight);
+                        AddTriangle(TopLeft, BottomRight, BottomLeft);
+                    }
                 }
             }
         }
@@ -131,7 +170,7 @@ namespace Asset {
         }
 
         // CPU 메시는 피킹·물리가 쓰는 LOD 0만 가집니다. 삼각형의 정점 순서는 기본 Plane 프리미티브와 같아야 윗면이 앞면이 됩니다.
-        AppendLODIndices(SubsectionSizeQuads, NumSubsections, 0, Result.GetIndices());
+        AppendLODIndices(SubsectionSizeQuads, NumSubsections, Asset::FLandscapeComponentLOD::MakeUniform(0), Result.GetIndices());
 
         Result.ComputeBounds();
         MeshData = std::move(Result);

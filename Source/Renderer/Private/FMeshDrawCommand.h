@@ -8,6 +8,7 @@
 
 #include "Core/ReflectionMacros.h"
 #include "Core/Types.h"
+#include "RenderCore/TIndexBuffer.h"
 
 namespace Asset {
     class UMaterial;
@@ -23,7 +24,6 @@ namespace Renderer {
     class FRenderer;
     class FMeshPass;
     class FMaterialPipeline;
-    class FLandscapeSharedBuffers;
     struct FScenePrimitive;
 
     /**
@@ -98,10 +98,10 @@ namespace Renderer {
         Index_t mClothAssetIndex{InvalidIndex};
 
         /**
-         * @brief LandscapeComponent 드로면 메시 인덱스 버퍼 대신 묶을 공유 LOD 인덱스 버퍼의 비소유 주소이고, 아니면 nullptr입니다.
-         * @details 값이 있으면 mFirstIndex·mIndexCount는 이 버퍼 안의 LOD 구간입니다.
+         * @brief LandscapeComponent 드로면 메시 인덱스 버퍼 대신 묶을 LOD 인덱스 버퍼의 비소유 주소이고, 아니면 nullptr입니다.
+         * @details FLandscapeSharedBuffers가 소유하는 공유 LOD 버퍼나 경계 잇기 변형 버퍼이며, 값이 있으면 mFirstIndex·mIndexCount는 이 버퍼 안의 구간입니다.
          */
-        const Renderer::FLandscapeSharedBuffers* mLandscapeBuffers{};
+        const RenderCore::TIndexBuffer<Uint32>* mLandscapeIndexBuffer{};
     };
 
 }

@@ -138,6 +138,7 @@ namespace Engine {
 
         // 소유 ALandscape가 없으면 메시도 없어 그려지지 않으므로 기본 LOD 설정을 그대로 둡니다.
         if (const Engine::ALandscape* Landscape{GetLandscape()}; Landscape != nullptr) {
+            Data.mLandscapeId = Landscape->GetGuid();
             Data.mSubsectionSizeQuads = Landscape->GetSubsectionSizeQuads();
             Data.mNumSubsections = Landscape->GetNumSubsections();
             Data.mLOD0ScreenSize = Landscape->GetLOD0ScreenSize();
@@ -146,6 +147,7 @@ namespace Engine {
             Data.mForcedLOD = Landscape->GetForcedLOD();
             Data.mForcedLODCheckerboard = Landscape->GetForcedLODCheckerboard();
             Data.mFreezeLOD = Landscape->GetFreezeLOD();
+            Data.mStitchEdges = Landscape->GetStitchEdges();
         }
 
         return Proxy;

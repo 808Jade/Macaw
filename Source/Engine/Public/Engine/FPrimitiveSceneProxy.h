@@ -43,6 +43,11 @@ namespace Engine {
     struct FLandscapeSceneProxyData {
     public:
         /**
+         * @brief 소유 ALandscape의 식별자입니다. 렌더러가 같은 지형의 이웃 컴포넌트를 찾을 때 씁니다.
+         */
+        Core::FGuid mLandscapeId{};
+
+        /**
          * @brief 지형의 첫 정점부터 이 컴포넌트의 첫 정점까지의 X 쿼드 수입니다.
          */
         Uint32 mSectionBaseX{};
@@ -91,6 +96,11 @@ namespace Engine {
          * @brief 처음 고른 LOD를 고정하고 카메라가 움직여도 바꾸지 않을지 나타냅니다. 언리얼 FreezeRendering의 LOD 고정에 대응합니다.
          */
         bool mFreezeLOD{};
+
+        /**
+         * @brief 이웃보다 고운 경계를 이웃의 거친 격자에 맞춰 crack을 막을지 나타냅니다. 끄면 crack을 그대로 보여 줍니다.
+         */
+        bool mStitchEdges{true};
     };
 
     /**

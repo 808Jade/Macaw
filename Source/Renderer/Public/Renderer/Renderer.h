@@ -7,6 +7,7 @@
 #pragma once
 
 #include "Core/ReflectionMacros.h"
+#include "Asset/FLandscapeMeshBuilder.h"
 #include "Asset/FMeshData.h"
 #include "Core/GuidHash.h"
 #include "Engine/FSceneInterface.h"
@@ -314,7 +315,7 @@ namespace Renderer {
         friend class FTranslucencyMeshPass;
 
         /**
-         * @brief FMeshPass가 LandscapeComponent의 공유 인덱스 버퍼와 고정한 LOD를 조회하도록 허용합니다.
+         * @brief FMeshPass가 LandscapeComponent의 공유 인덱스 버퍼와 이번 뷰의 LOD를 조회하도록 허용합니다.
          */
         friend class FMeshPass;
 
@@ -324,7 +325,17 @@ namespace Renderer {
          * @param NumSubsections 컴포넌트 한 축의 서브섹션 수입니다.
          * @return 공유 버퍼의 비소유 주소이며, 만들 수 없으면 nullptr입니다.
          */
-        const Renderer::FLandscapeSharedBuffers* GetLandscapeSharedBuffers(Uint32 SubsectionSizeQuads, Uint32 NumSubsections);
+        Renderer::FLandscapeSharedBuffers* GetLandscapeSharedBuffers(Uint32 SubsectionSizeQuads, Uint32 NumSubsections);
+
+        /**
+         * @brief 이번 뷰에서 모든 LandscapeComponent의 LOD와 네 변의 LOD를 구해 mLandscapeLODs에 넣습니다.
+         * @details 언리얼 FLandscapeRenderSystem::ComputeSectionsLODForView처럼 뷰마다 한 번 계산하고, 모든 메시 패스(그림자 맵 포함)가 같은 표를 씁니다.
+         *          먼저 ForcedLOD → FreezeLOD → 화면 크기 순으로 컴포넌트 LOD를 고르고(컬링된 컴포넌트 포함), 다음으로 같은 지형의
+         *          -X·+X·-Y·+Y 이웃 LOD를 찾아 변의 LOD = max(내 LOD, 이웃 LOD)로 정합니다. 이웃이 없거나 StitchEdges가 꺼져 있으면 내 LOD입니다.
+         * @param[in] Scene LandscapeComponent 프리미티브를 가진 렌더 장면입니다.
+         * @param[in] View LOD를 고를 카메라 뷰입니다.
+         */
+        void UpdateLandscapeLODs(const Renderer::FScene& Scene, const Engine::FSceneView& View);
 
         /**
          * @brief 코드·패스·인스턴싱·스키닝 조합의 GPU 셰이더 인스턴스를 조회합니다.
@@ -629,6 +640,11 @@ namespace Renderer {
          * @brief FreezeLOD가 켜진 LandscapeComponent마다 고정한 LOD입니다. 키는 프리미티브 식별자이며 FreezeLOD를 끄면 지웁니다.
          */
         Core::TMap<Core::FGuid, Uint32, Core::FGuidHash> mFrozenLandscapeLODs{};
+
+        /**
+         * @brief 이번 뷰에서 LandscapeComponent마다 고른 LOD와 네 변의 LOD입니다. 키는 프리미티브 식별자이며 UpdateLandscapeLODs가 뷰마다 다시 채웁니다.
+         */
+        Core::TMap<Core::FGuid, Asset::FLandscapeComponentLOD, Core::FGuidHash> mLandscapeLODs{};
 
         /**
          * @brief 래스터라이저 상태입니다.

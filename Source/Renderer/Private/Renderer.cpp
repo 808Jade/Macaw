@@ -49,6 +49,7 @@
 #include "FSpriteRenderer.h"
 #include "FParticleRenderer.h"
 #include "FLandscapeSharedBuffers.h"
+#include "LandscapeLOD.h"
 #include "Engine/Particles/FParticleRenderData.h"
 #include "Engine/EditorMesh.h"
 #include "Core/Math/FVector4.h"
@@ -230,6 +231,7 @@ namespace Renderer {
         mMeshInstanceBuffer.Reset();
         mLandscapeSharedBuffers.clear();
         mFrozenLandscapeLODs.clear();
+        mLandscapeLODs.clear();
 
         mShadowDepthPass.reset();
         mOpaqueMeshPass.reset();
@@ -457,6 +459,9 @@ namespace Renderer {
         mContext->GSSetShader(nullptr, nullptr, 0);
         mContext->HSSetShader(nullptr, nullptr, 0);
         mContext->DSSetShader(nullptr, nullptr, 0);
+
+        // 그림자·불투명·반투명 패스가 모두 같은 LandscapeComponent LOD로 그리도록 뷰마다 한 번 먼저 정합니다.
+        UpdateLandscapeLODs(*Scene, Family.mView);
 
         if (!PhysicsBodies && mShadowResources != nullptr) {
             if (!mShadowResources->Prepare(mDevice.Get(), mContext.Get(), *Scene, Family, mShadowSettings, mStats)) {
@@ -1737,7 +1742,7 @@ namespace Renderer {
     /**
      * @brief 서브섹션 구성에 맞는 공유 LOD 인덱스 버퍼를 반환하며, 처음 요청하면 만듭니다.
      */
-    const Renderer::FLandscapeSharedBuffers* Renderer::FRenderer::GetLandscapeSharedBuffers(Uint32 SubsectionSizeQuads, Uint32 NumSubsections) {
+    Renderer::FLandscapeSharedBuffers* Renderer::FRenderer::GetLandscapeSharedBuffers(Uint32 SubsectionSizeQuads, Uint32 NumSubsections) {
         const Uint64 Key{Renderer::FLandscapeSharedBuffers::MakeKey(SubsectionSizeQuads, NumSubsections)};
 
         if (const auto Found{mLandscapeSharedBuffers.find(Key)}; Found != mLandscapeSharedBuffers.end()) {
@@ -1754,6 +1759,97 @@ namespace Renderer {
         }
 
         return mLandscapeSharedBuffers.emplace(Key, std::move(Buffers)).first->second.get();
+    }
+
+    /**
+     * @brief 이번 뷰에서 모든 LandscapeComponent의 LOD와 네 변의 LOD를 구해 mLandscapeLODs에 넣습니다.
+     */
+    void Renderer::FRenderer::UpdateLandscapeLODs(const Renderer::FScene& Scene, const Engine::FSceneView& View) {
+        using FEdge = Asset::FLandscapeComponentLOD;
+
+        mLandscapeLODs.clear();
+
+        // 지형마다 (컴포넌트 X, Y) → LOD 표이며, 변의 LOD를 정할 때 이웃 LOD를 찾는 데 씁니다.
+        Core::TMap<Core::FGuid, Core::TMap<Uint64, Uint32>, Core::FGuidHash> ComponentLODs{};
+
+        const auto MakeCoordinateKey{[](Uint32 X, Uint32 Y) {
+            return (static_cast<Uint64>(X) << 32) | Y;
+        }};
+
+        const auto GetComponentCoordinate{[](const Engine::FLandscapeSceneProxyData& Landscape) {
+            const Uint32 ComponentSizeQuads{std::max(Landscape.mSubsectionSizeQuads * Landscape.mNumSubsections, 1u)};
+
+            return std::pair{Landscape.mSectionBaseX / ComponentSizeQuads, Landscape.mSectionBaseY / ComponentSizeQuads};
+        }};
+
+        // 1단계: 컬링 여부와 상관없이 모든 컴포넌트의 LOD를 고릅니다. 우선순위는 ForcedLOD, FreezeLOD, 화면 크기 순입니다.
+        for (const Renderer::FScenePrimitive& Primitive : Scene.GetPrimitives()) {
+            if (!Primitive.mProxy.mLandscape.has_value()) {
+                continue;
+            }
+
+            const Engine::FLandscapeSceneProxyData& Landscape{*Primitive.mProxy.mLandscape};
+            const Uint32 LODCount{Asset::FLandscapeMeshBuilder::GetLODCount(Landscape.mSubsectionSizeQuads)};
+
+            if (LODCount == 0) {
+                continue;
+            }
+
+            const auto Frozen{mFrozenLandscapeLODs.find(Primitive.mProxy.mId)};
+            Uint32 LOD{};
+
+            if (Landscape.mForcedLOD < 0 && Landscape.mFreezeLOD && Frozen != mFrozenLandscapeLODs.end()) {
+                LOD = std::min(Frozen->second, LODCount - 1);
+            } else {
+                LOD = Renderer::LandscapeLOD::SelectLOD(Landscape, View, Primitive.mProxy.mBounds, LODCount);
+
+                // 처음 고른 화면 크기 LOD를 기억해 두고, FreezeLOD를 끄면 잊어 다음에 켤 때 그 시점의 LOD로 다시 고정합니다.
+                if (Landscape.mForcedLOD < 0 && Landscape.mFreezeLOD) {
+                    mFrozenLandscapeLODs.emplace(Primitive.mProxy.mId, LOD);
+                } else if (!Landscape.mFreezeLOD && Frozen != mFrozenLandscapeLODs.end()) {
+                    mFrozenLandscapeLODs.erase(Frozen);
+                }
+            }
+
+            const auto [X, Y]{GetComponentCoordinate(Landscape)};
+
+            mLandscapeLODs.insert_or_assign(Primitive.mProxy.mId, Asset::FLandscapeComponentLOD::MakeUniform(LOD));
+            ComponentLODs[Landscape.mLandscapeId][MakeCoordinateKey(X, Y)] = LOD;
+        }
+
+        // 2단계: 변의 LOD = max(내 LOD, 그 변 이웃의 LOD)입니다. 더 고운 쪽이 거친 이웃에 맞춰 경계 정점을 붙입니다.
+        for (const Renderer::FScenePrimitive& Primitive : Scene.GetPrimitives()) {
+            if (!Primitive.mProxy.mLandscape.has_value() || !Primitive.mProxy.mLandscape->mStitchEdges) {
+                continue;
+            }
+
+            const auto Entry{mLandscapeLODs.find(Primitive.mProxy.mId)};
+
+            if (Entry == mLandscapeLODs.end()) {
+                continue;
+            }
+
+            const Engine::FLandscapeSceneProxyData& Landscape{*Primitive.mProxy.mLandscape};
+            const Core::TMap<Uint64, Uint32>& Neighbors{ComponentLODs[Landscape.mLandscapeId]};
+            const auto [X, Y]{GetComponentCoordinate(Landscape)};
+            Asset::FLandscapeComponentLOD& LOD{Entry->second};
+
+            // 이웃이 없는 지형 바깥쪽 변은 내 LOD를 그대로 둡니다.
+            const auto StitchEdge{[&](Index_t Edge, bool HasNeighbor, Uint32 NeighborX, Uint32 NeighborY) {
+                if (!HasNeighbor) {
+                    return;
+                }
+
+                if (const auto Neighbor{Neighbors.find(MakeCoordinateKey(NeighborX, NeighborY))}; Neighbor != Neighbors.end()) {
+                    LOD.mEdgeLODs[Edge] = std::max(LOD.mLOD, Neighbor->second);
+                }
+            }};
+
+            StitchEdge(FEdge::EdgeMinX, X > 0, X - 1, Y);
+            StitchEdge(FEdge::EdgeMaxX, true, X + 1, Y);
+            StitchEdge(FEdge::EdgeMinY, Y > 0, X, Y - 1);
+            StitchEdge(FEdge::EdgeMaxY, true, X, Y + 1);
+        }
     }
 
     ID3D11BlendState* Renderer::FRenderer::GetTranslucencyBlendState(const Asset::UMaterial* Material) const {
@@ -1798,7 +1894,7 @@ namespace Renderer {
         Renderer::FMaterialPipeline* LastPipeline{};
         Asset::UMaterial* LastMaterial{};
         Asset::UStaticMesh* LastMesh{};
-        const Renderer::FLandscapeSharedBuffers* LastLandscapeBuffers{};
+        const RenderCore::TIndexBuffer<Uint32>* LastLandscapeIndexBuffer{};
         Uint32 LastStencil{};
         Uint32 DrawCalls{};
 
@@ -1898,14 +1994,14 @@ namespace Renderer {
 
                 LastMesh = Command.mMesh;
                 // 메시 바인딩이 메시 자신의 인덱스 버퍼로 바꿨으므로 공유 인덱스 버퍼를 다시 묶어야 합니다.
-                LastLandscapeBuffers = nullptr;
+                LastLandscapeIndexBuffer = nullptr;
             }
 
-            // LandscapeComponent는 정점 버퍼는 자기 것을 쓰고, 인덱스 버퍼만 LOD 구간을 가진 공유 버퍼로 바꿉니다.
-            if (Command.mLandscapeBuffers != nullptr && LastLandscapeBuffers != Command.mLandscapeBuffers) {
-                Command.mLandscapeBuffers->Bind(mContext.Get());
+            // LandscapeComponent는 정점 버퍼는 자기 것을 쓰고, 인덱스 버퍼만 LOD 공유 버퍼나 경계 잇기 변형 버퍼로 바꿉니다.
+            if (Command.mLandscapeIndexBuffer != nullptr && LastLandscapeIndexBuffer != Command.mLandscapeIndexBuffer) {
+                Command.mLandscapeIndexBuffer->Bind(mContext.Get());
 
-                LastLandscapeBuffers = Command.mLandscapeBuffers;
+                LastLandscapeIndexBuffer = Command.mLandscapeIndexBuffer;
             }
 
             const UINT FirstIndex{static_cast<UINT>(Command.mFirstIndex)};

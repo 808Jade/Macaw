@@ -6,8 +6,8 @@
 
 #include "Core/Types.h"
 #include "FLandscapeSharedBuffers.h"
-#include "Asset/FLandscapeMeshBuilder.h"
 #include "Asset/LandscapeDataAccess.h"
+#include "Core/Base/ErrorHandler.h"
 
 #include <utility>
 
@@ -21,7 +21,7 @@ namespace Renderer {
     }
 
     /**
-     * @brief 모든 LOD의 인덱스를 만들어 GPU 버퍼 하나에 올립니다.
+     * @brief 네 변이 내부와 같은 LOD인 모든 LOD의 인덱스를 만들어 GPU 버퍼 하나에 올립니다.
      */
     bool Renderer::FLandscapeSharedBuffers::Create(ID3D11Device* Device, Uint32 SubsectionSizeQuads, Uint32 NumSubsections, Core::FString& Error) {
         const Uint32 LODCount{Asset::FLandscapeMeshBuilder::GetLODCount(SubsectionSizeQuads)};
@@ -38,7 +38,7 @@ namespace Renderer {
         for (Uint32 LOD{}; LOD < LODCount; ++LOD) {
             const Uint32 FirstIndex{static_cast<Uint32>(Indices.size())};
 
-            Asset::FLandscapeMeshBuilder::AppendLODIndices(SubsectionSizeQuads, NumSubsections, LOD, Indices);
+            Asset::FLandscapeMeshBuilder::AppendLODIndices(SubsectionSizeQuads, NumSubsections, Asset::FLandscapeComponentLOD::MakeUniform(LOD), Indices);
             Ranges.push_back({FirstIndex, static_cast<Uint32>(Indices.size()) - FirstIndex});
         }
 
@@ -48,8 +48,11 @@ namespace Renderer {
             return false;
         }
 
+        mSubsectionSizeQuads = SubsectionSizeQuads;
+        mNumSubsections = NumSubsections;
         mIndexBuffer = std::move(IndexBuffer);
         mLODRanges = std::move(Ranges);
+        mVariants.clear();
 
         return true;
     }
@@ -62,17 +65,34 @@ namespace Renderer {
     }
 
     /**
-     * @brief 한 LOD의 인덱스 구간을 반환합니다.
+     * @brief LOD 조합을 그릴 인덱스 버퍼와 구간을 반환하며, 경계를 잇는 변형이 처음 쓰이면 만듭니다.
      */
-    const Renderer::FLandscapeSharedBuffers::FLODRange& Renderer::FLandscapeSharedBuffers::GetLODRange(Uint32 LOD) const {
-        return mLODRanges[LOD];
-    }
+    Renderer::FLandscapeSharedBuffers::FDrawRange Renderer::FLandscapeSharedBuffers::GetDrawRange(ID3D11Device* Device, const Asset::FLandscapeComponentLOD& LOD) {
+        const FLODRange& Uniform{mLODRanges[LOD.mLOD]};
+        const FDrawRange UniformRange{&mIndexBuffer, Uniform.mFirstIndex, Uniform.mIndexCount};
 
-    /**
-     * @brief 공유 인덱스 버퍼를 입력 조립기에 묶습니다.
-     */
-    void Renderer::FLandscapeSharedBuffers::Bind(ID3D11DeviceContext* Context) const {
-        mIndexBuffer.Bind(Context);
+        if (LOD.HasUniformEdges()) {
+            return UniformRange;
+        }
+
+        auto [Found, Inserted]{mVariants.try_emplace(LOD.MakeKey())};
+        FVariant& Variant{Found->second};
+
+        if (Inserted) {
+            Core::TArray<Uint32> Indices{};
+            Core::FString Error{};
+
+            Asset::FLandscapeMeshBuilder::AppendLODIndices(mSubsectionSizeQuads, mNumSubsections, LOD, Indices);
+
+            // 실패한 변형도 빈 버퍼로 남겨 다시 만들지 않고, 경계를 잇지 않은 LOD 구간으로 대신 그립니다.
+            if (Variant.mIndexBuffer.Create(Device, Indices, Error)) {
+                Variant.mIndexCount = static_cast<Uint32>(Indices.size());
+            } else {
+                Core::ErrorHandler::Report("Renderer", "Cannot create landscape stitching indices: " + Error, Core::ErrorHandler::EErrorLevel::Warning);
+            }
+        }
+
+        return Variant.mIndexCount != 0 ? FDrawRange{&Variant.mIndexBuffer, 0, Variant.mIndexCount} : UniformRange;
     }
 
 }

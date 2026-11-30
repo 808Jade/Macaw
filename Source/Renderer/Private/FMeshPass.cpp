@@ -10,7 +10,6 @@
 #include "FScene.h"
 #include "FScenePrimitive.h"
 #include "FLandscapeSharedBuffers.h"
-#include "LandscapeLOD.h"
 #include "Renderer/Renderer.h"
 #include "Asset/UMaterial.h"
 #include "Asset/UStaticMesh.h"
@@ -117,7 +116,7 @@ namespace Renderer {
 
             if (Commands.size() != PreviousCount) {
                 if (Primitive.mProxy.mLandscape.has_value()) {
-                    ApplyLandscapeLOD(Primitive, Family, std::span{Commands}.subspan(PreviousCount));
+                    ApplyLandscapeLOD(Primitive, std::span{Commands}.subspan(PreviousCount));
                 }
 
                 ++Primitives;
@@ -168,39 +167,27 @@ namespace Renderer {
     /**
      * @brief LandscapeComponent의 드로 명령을 이번 뷰에서 고른 LOD의 공유 인덱스 구간으로 바꿉니다.
      */
-    void Renderer::FMeshPass::ApplyLandscapeLOD(const Renderer::FScenePrimitive& Primitive, const Engine::FSceneViewFamily& Family, std::span<Renderer::FMeshDrawCommand> Commands) {
-        const Engine::FLandscapeSceneProxyData& Landscape{*Primitive.mProxy.mLandscape};
-        const Renderer::FLandscapeSharedBuffers* Buffers{mRenderer->GetLandscapeSharedBuffers(Landscape.mSubsectionSizeQuads, Landscape.mNumSubsections)};
+    void Renderer::FMeshPass::ApplyLandscapeLOD(const Renderer::FScenePrimitive& Primitive, std::span<Renderer::FMeshDrawCommand> Commands) {
+        const auto Found{mRenderer->mLandscapeLODs.find(Primitive.mProxy.mId)};
 
-        if (Buffers == nullptr) {
+        if (Found == mRenderer->mLandscapeLODs.end()) {
             return;
         }
 
-        const Uint32 LastLOD{Buffers->GetLODCount() - 1};
-        auto& FrozenLODs{mRenderer->mFrozenLandscapeLODs};
-        const auto Frozen{FrozenLODs.find(Primitive.mProxy.mId)};
-        Uint32 LOD{};
+        const Engine::FLandscapeSceneProxyData& Landscape{*Primitive.mProxy.mLandscape};
+        Renderer::FLandscapeSharedBuffers* Buffers{mRenderer->GetLandscapeSharedBuffers(Landscape.mSubsectionSizeQuads, Landscape.mNumSubsections)};
 
-        if (Landscape.mForcedLOD < 0 && Landscape.mFreezeLOD && Frozen != FrozenLODs.end()) {
-            LOD = std::min(Frozen->second, LastLOD);
-        } else {
-            LOD = Renderer::LandscapeLOD::SelectLOD(Landscape, Family.mView, Primitive.mProxy.mBounds, Buffers->GetLODCount());
-
-            // 처음 고른 화면 크기 LOD를 기억해 두고, FreezeLOD를 끄면 잊어 다음에 켤 때 그 시점의 LOD로 다시 고정합니다.
-            if (Landscape.mForcedLOD < 0 && Landscape.mFreezeLOD) {
-                FrozenLODs.emplace(Primitive.mProxy.mId, LOD);
-            } else if (!Landscape.mFreezeLOD && Frozen != FrozenLODs.end()) {
-                FrozenLODs.erase(Frozen);
-            }
+        if (Buffers == nullptr || Found->second.mLOD >= Buffers->GetLODCount()) {
+            return;
         }
 
-        const Renderer::FLandscapeSharedBuffers::FLODRange& Range{Buffers->GetLODRange(LOD)};
+        const Renderer::FLandscapeSharedBuffers::FDrawRange Range{Buffers->GetDrawRange(mDevice, Found->second)};
 
-        // 정점 버퍼는 그대로 두고 인덱스 구간만 바꾸는 것이 Geo-mipmapping의 LOD 전환입니다.
+        // 정점 버퍼는 그대로 두고 인덱스 버퍼와 구간만 바꾸는 것이 Geo-mipmapping의 LOD 전환입니다.
         for (Renderer::FMeshDrawCommand& Command : Commands) {
             Command.mFirstIndex = Range.mFirstIndex;
             Command.mIndexCount = Range.mIndexCount;
-            Command.mLandscapeBuffers = Buffers;
+            Command.mLandscapeIndexBuffer = Range.mIndexBuffer;
         }
     }
 

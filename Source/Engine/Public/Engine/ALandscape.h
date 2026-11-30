@@ -264,6 +264,21 @@ namespace Engine {
         bool SetFreezeLOD(bool FreezeLOD);
 
         /**
+         * @brief 컴포넌트 경계를 이웃 LOD에 맞춰 잇는지 반환합니다.
+         * @return 경계를 이으면 true입니다.
+         */
+        bool GetStitchEdges() const;
+
+        /**
+         * @brief 컴포넌트 경계를 이웃 LOD에 맞춰 이을지 바꿉니다.
+         * @details 켜면 이웃보다 LOD가 낮은(고운) 컴포넌트가 그 변의 경계 정점을 이웃의 거친 격자로 붙여 crack을 막습니다.
+         *          끄면 경계를 그대로 두어 crack before/after를 비교할 수 있습니다.
+         * @param StitchEdges 경계를 이으려면 true입니다.
+         * @return 항상 true입니다.
+         */
+        bool SetStitchEdges(bool StitchEdges);
+
+        /**
          * @brief 지형 컴포넌트가 메시를 만들 때 사용하는 하이트맵을 반환하며, 아직 읽지 않았으면 읽습니다.
          * @return 하이트맵의 비소유 주소이며, 경로가 비었거나 읽을 수 없으면 nullptr입니다.
          */
@@ -370,6 +385,12 @@ namespace Engine {
          */
         UPROPERTY(Edit, Category = "LOD", Getter = GetFreezeLOD, Setter = SetFreezeLOD)
         bool mFreezeLOD{};
+
+        /**
+         * @brief 컴포넌트 경계를 이웃 LOD에 맞춰 이을지 나타냅니다. crack 비교용 디버그 설정이라 저장하지 않으며 항상 켜진 상태로 시작합니다.
+         */
+        UPROPERTY(Edit, Category = "LOD", Getter = GetStitchEdges, Setter = SetStitchEdges)
+        bool mStitchEdges{true};
 
         /**
          * @brief 마지막으로 읽은 하이트맵입니다.

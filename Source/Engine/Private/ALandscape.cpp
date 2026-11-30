@@ -442,6 +442,25 @@ namespace Engine {
     }
 
     /**
+     * @brief 컴포넌트 경계를 이웃 LOD에 맞춰 잇는지 반환합니다.
+     */
+    bool Engine::ALandscape::GetStitchEdges() const {
+        return mStitchEdges;
+    }
+
+    /**
+     * @brief 컴포넌트 경계를 이웃 LOD에 맞춰 이을지 바꿉니다.
+     */
+    bool Engine::ALandscape::SetStitchEdges(bool StitchEdges) {
+        if (mStitchEdges != StitchEdges) {
+            mStitchEdges = StitchEdges;
+            MarkComponentsRenderStateDirty();
+        }
+
+        return true;
+    }
+
+    /**
      * @brief 지형 컴포넌트가 메시를 만들 때 사용하는 하이트맵을 반환하며, 아직 읽지 않았으면 읽습니다.
      */
     const Asset::FHeightmap* Engine::ALandscape::GetHeightmap() {
