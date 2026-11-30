@@ -3288,6 +3288,13 @@ namespace Asset {
      * @brief 노멀 맵을 선형 색상으로 로드하고 전용 캐시에 보관합니다.
      */
     Asset::UTexture2D* Asset::FAssetManager::LoadNormalMap(const std::filesystem::path& Path, Core::FString& Error) {
+        return LoadLinearTexture(Path, Error);
+    }
+
+    /**
+     * @brief 이미지를 선형 색상으로 로드하고 전용 캐시에 보관합니다.
+     */
+    Asset::UTexture2D* Asset::FAssetManager::LoadLinearTexture(const std::filesystem::path& Path, Core::FString& Error) {
         Core::FString Key{};
         ResolveAssetLoadPath(Path, Key, Error);
 
@@ -3311,7 +3318,7 @@ namespace Asset {
         auto Texture{CoreUObject::NewObject<Asset::UTexture2D>()};
 
         if (!Data.ApplyTo(*Texture, Error) || !Texture->SetSRGB(false)) {
-            Error = "Cannot create a linear normal map: " + Error;
+            Error = "Cannot create a linear texture: " + Error;
 
             return nullptr;
         }

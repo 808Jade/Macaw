@@ -23,6 +23,8 @@ namespace {
     struct FBuiltinShaders {
         std::unique_ptr<UShader> mLit{};
         std::unique_ptr<UShader> mUnlit{};
+        std::unique_ptr<UShader> mSplatBasic{};
+        std::unique_ptr<UShader> mSplatExtended{};
     };
 
     FBuiltinShaders& GetBuiltinShaders() {
@@ -259,7 +261,7 @@ bool UShader::SetWritesGBuffer(bool WritesGBuffer) {
 bool UShader::IsBuiltin() const {
     const Core::FString Identity{GetGuid().ToString()};
 
-    return Identity == "6D414341-5753-4844-8000-000000000001" || Identity == "6D414341-5753-4844-8000-000000000002";
+    return Identity == "6D414341-5753-4844-8000-000000000001" || Identity == "6D414341-5753-4844-8000-000000000002" || Identity == "6D414341-5753-4844-8000-000000000003" || Identity == "6D414341-5753-4844-8000-000000000004";
 }
 
 /**
@@ -288,11 +290,39 @@ UShader* UShader::GetUnlit() {
     return Shader.get();
 }
 
+/**
+ * @brief 내장 SplatBasic 셰이더 객체를 반환합니다.
+ */
+UShader* UShader::GetSplatBasic() {
+    auto& Shader{GetBuiltinShaders().mSplatBasic};
+
+    if (Shader == nullptr) {
+        Shader = CreateBuiltin("6D414341-5753-4844-8000-000000000003", "SplatBasic", "/Engine/Shaders/SplatBasic.hlsl", false);
+    }
+
+    return Shader.get();
+}
+
+/**
+ * @brief 내장 SplatExtended 셰이더 객체를 반환합니다.
+ */
+UShader* UShader::GetSplatExtended() {
+    auto& Shader{GetBuiltinShaders().mSplatExtended};
+
+    if (Shader == nullptr) {
+        Shader = CreateBuiltin("6D414341-5753-4844-8000-000000000004", "SplatExtended", "/Engine/Shaders/SplatExtended.hlsl", false);
+    }
+
+    return Shader.get();
+}
+
 void UShader::ReleaseBuiltins() {
     auto& Shaders{GetBuiltinShaders()};
 
     Shaders.mLit.reset();
     Shaders.mUnlit.reset();
+    Shaders.mSplatBasic.reset();
+    Shaders.mSplatExtended.reset();
 }
 
 /**
@@ -303,7 +333,15 @@ UShader* UShader::FindBuiltin(const Core::FGuid& Guid) {
         return GetDefault();
     }
 
-    return Guid == GetUnlit()->GetGuid() ? GetUnlit() : nullptr;
+    if (Guid == GetUnlit()->GetGuid()) {
+        return GetUnlit();
+    }
+
+    if (Guid == GetSplatBasic()->GetGuid()) {
+        return GetSplatBasic();
+    }
+
+    return Guid == GetSplatExtended()->GetGuid() ? GetSplatExtended() : nullptr;
 }
 
 /**
@@ -316,5 +354,13 @@ UShader* UShader::FindBuiltin(const Core::FString& SourcePath) {
         return GetDefault();
     }
 
-    return Path == "/engine/shaders/unlit.hlsl" || Path == "shaders/unlit.hlsl" ? GetUnlit() : nullptr;
+    if (Path == "/engine/shaders/unlit.hlsl" || Path == "shaders/unlit.hlsl") {
+        return GetUnlit();
+    }
+
+    if (Path == "/engine/shaders/splatbasic.hlsl" || Path == "shaders/splatbasic.hlsl") {
+        return GetSplatBasic();
+    }
+
+    return Path == "/engine/shaders/splatextended.hlsl" || Path == "shaders/splatextended.hlsl" ? GetSplatExtended() : nullptr;
 }
