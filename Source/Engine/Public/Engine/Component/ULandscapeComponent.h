@@ -1,6 +1,6 @@
 /**
  * @file ULandscapeComponent.h
- * @brief 하이트맵으로 만든 지형 메시를 그리는 컴포넌트입니다.
+ * @brief 지형을 나눈 컴포넌트 하나의 메시를 그리는 컴포넌트입니다.
  * @ingroup Engine
  */
 
@@ -8,30 +8,24 @@
 
 #include "Core/ReflectionMacros.h"
 #include "Core/Types.h"
-#include "Core/Literals/QuantityTypes.h"
 #include "Engine/Component/UMeshComponent.h"
-#include "CoreUObject/TObjectRef.h"
 #include "Engine/EPrimitiveType.h"
-#include "Engine/ESplatDebugMode.h"
-#include "Engine/ESplatTilingSpace.h"
-#include "Engine/FPrimitiveSceneProxy.h"
 
 #include <memory>
 
 #include "ULandscapeComponent.generated.h"
 
-namespace Asset {
-    class UMaterial;
-    class UTexture2D;
-}
-
 namespace Engine {
 
+    class ALandscape;
+
     /**
-     * @brief 8비트 또는 16비트 PNG 하이트맵에서 지형 메시와 정적 충돌 셋업을 만드는 컴포넌트입니다.
-     * @details 하이트맵 경로와 크기 설정을 저장하며, 월드에 에셋 관리자가 연결되면 메시와 충돌 셋업을 다시 만듭니다.
-     *          정적 충돌에는 원본 높이 샘플로 만든 높이 필드를 우선 사용합니다.
-     *          높이 필드를 붙일 수 없으면 지형 메시의 정점과 인덱스로 만든 삼각형 메시를 사용합니다.
+     * @brief ALandscape가 나눈 지형 컴포넌트 하나의 메시를 만들어 소유하는 컴포넌트입니다.
+     * @details 언리얼 ULandscapeComponent에 대응하며 컬링과 LOD의 단위입니다. 자기 위치(SectionBase)만 저장하고,
+     *          하이트맵과 지형 설정은 소유 ALandscape에서 읽습니다. 메시 경계 상자가 곧 이 컴포넌트의 경계 상자입니다.
+     *          충돌은 LandscapeComponent마다 정적 바디 셋업 하나로 만들며, 컴포넌트 범위의 원본 높이 샘플로 만든 높이 필드를 우선 사용하고,
+     *          높이 필드를 붙일 수 없으면 컴포넌트 메시의 정점과 인덱스로 만든 삼각형 메시를 사용합니다.
+     *          스플랫 텍스처와 설정은 소유 ALandscape가 가지며, 프록시를 만들 때 읽어 옵니다.
      * @ingroup Engine
      */
     UCLASS()
@@ -40,456 +34,126 @@ namespace Engine {
 
     public:
         /**
-         * @brief 간격 1m, 최대 높이 20m이고 하이트맵이 없는 컴포넌트를 구성합니다.
+         * @brief SectionBase가 (0, 0)이고 메시가 없는 컴포넌트를 구성합니다.
          */
         ULandscapeComponent();
 
         /**
-         * @brief 소유한 지형 메시를 해제합니다.
+         * @brief 소유한 컴포넌트 메시를 해제합니다.
          */
         ~ULandscapeComponent() override;
 
     public:
         /**
          * @brief 기본 프리미티브 종류를 반환합니다.
-         * @return 항상 Cube이며, 지형 메시가 없으면 렌더 상태를 만들지 않으므로 그려지지 않습니다.
+         * @return 항상 Cube이며, 메시가 없으면 렌더 상태를 만들지 않으므로 그려지지 않습니다.
          */
         Engine::EPrimitiveType GetPrimitiveType() const override;
 
         /**
-         * @brief 하이트맵의 콘텐츠 경로를 반환합니다.
-         * @return UTF-8 경로이며, 지정하지 않았으면 비어 있습니다.
+         * @brief 이 컴포넌트를 소유한 지형 액터를 반환합니다.
+         * @return 소유 액터가 ALandscape이면 그 비소유 주소이며, 아니면 nullptr입니다.
          */
-        const Core::FString& GetHeightmapPath() const;
+        Engine::ALandscape* GetLandscape() const;
 
         /**
-         * @brief 하이트맵을 바꾸고 지형 메시를 다시 만듭니다.
-         * @param Path 콘텐츠 폴더 기준의 PNG 경로입니다. 비우면 지형을 제거합니다.
-         * @return 반영하면 true입니다. 월드에서 파일을 읽을 수 없으면 false이며 기존 값을 유지합니다.
+         * @brief 지형의 첫 정점부터 이 컴포넌트의 첫 정점까지의 X 쿼드 수를 반환합니다.
+         * @return SectionBaseX입니다.
          */
-        bool SetHeightmapPath(const Core::FString& Path);
+        Uint32 GetSectionBaseX() const;
 
         /**
-         * @brief 이웃한 정점 사이의 수평 간격을 반환합니다.
-         * @return 정점 간격입니다.
+         * @brief 지형의 첫 정점부터 이 컴포넌트의 첫 정점까지의 X 쿼드 수를 지정하고, 등록되어 있으면 메시를 다시 만듭니다.
+         * @param SectionBaseX 컴포넌트 크기의 배수인 X 쿼드 수입니다.
+         * @return 항상 true입니다.
          */
-        Core::FLength GetCellSize() const;
+        bool SetSectionBaseX(Uint32 SectionBaseX);
 
         /**
-         * @brief 정점 간격을 바꾸고 지형 메시를 다시 만듭니다.
-         * @param CellSize 0보다 큰 정점 간격입니다.
-         * @return 값이 유효해 반영하면 true입니다.
+         * @brief 지형의 첫 정점부터 이 컴포넌트의 첫 정점까지의 Y 쿼드 수를 반환합니다.
+         * @return SectionBaseY입니다.
          */
-        bool SetCellSize(Core::FLength CellSize);
+        Uint32 GetSectionBaseY() const;
 
         /**
-         * @brief 하이트맵 값 65535에 대응하는 높이를 반환합니다.
-         * @return 지형의 최대 높이입니다.
+         * @brief 지형의 첫 정점부터 이 컴포넌트의 첫 정점까지의 Y 쿼드 수를 지정하고, 등록되어 있으면 메시를 다시 만듭니다.
+         * @param SectionBaseY 컴포넌트 크기의 배수인 Y 쿼드 수입니다.
+         * @return 항상 true입니다.
          */
-        Core::FLength GetMaxHeight() const;
+        bool SetSectionBaseY(Uint32 SectionBaseY);
 
         /**
-         * @brief 최대 높이를 바꾸고 지형 메시를 다시 만듭니다.
-         * @param MaxHeight 0 이상의 높이입니다.
-         * @return 값이 유효해 반영하면 true입니다.
-         */
-        bool SetMaxHeight(Core::FLength MaxHeight);
-
-        /**
-         * @brief 만들어진 지형 메시를 반환합니다.
-         * @return 컴포넌트가 소유한 메시의 비소유 주소이며, 지형이 없으면 nullptr입니다.
+         * @brief 만들어진 컴포넌트 메시를 반환합니다.
+         * @return 컴포넌트가 소유한 메시의 비소유 주소이며, 메시가 없으면 nullptr입니다.
          */
         Asset::UStaticMesh* GetStaticMesh() const override;
 
         /**
-         * @brief 지형의 CPU 메시 데이터를 반환합니다.
-         * @return 지형이 없으면 빈 데이터의 참조입니다.
+         * @brief 컴포넌트의 CPU 메시 데이터를 반환합니다.
+         * @return 메시가 없으면 빈 데이터의 참조입니다.
          */
         const Asset::FMeshData& GetMeshData() const override;
 
         /**
-         * @brief 지형의 정적 충돌 형상을 담은 바디 셋업을 반환합니다.
-         * @return 지형 메시가 없으면 nullptr입니다.
+         * @brief 컴포넌트의 정적 충돌 형상을 담은 바디 셋업을 반환합니다.
+         * @return 컴포넌트 메시가 없으면 nullptr입니다.
          */
         const PhysicsRuntime::UBodySetup* GetBodySetup() const override;
 
         /**
-         * @brief 현재 설정으로 하이트맵을 읽어 지형 메시를 다시 만듭니다.
-         * @return 하이트맵 경로가 비어 있거나 메시를 만들면 true입니다.
+         * @brief 소유 ALandscape의 하이트맵과 설정으로 컴포넌트 메시를 다시 만듭니다.
+         * @return 메시를 만들면 true입니다.
          */
         bool ResolveMesh() override;
 
         /**
-         * @brief 그릴 지형 메시가 있는지 반환합니다.
-         * @return 지형 메시가 있으면 true입니다.
+         * @brief 그릴 컴포넌트 메시가 있는지 반환합니다.
+         * @return 컴포넌트 메시가 있으면 true입니다.
          */
         bool ShouldCreateRenderState() const override;
 
         /**
-         * @brief 스플랫 맵(네 레이어 가중치 RGBA) 텍스처의 콘텐츠 경로를 반환합니다.
-         * @return UTF-8 경로이며 지정하지 않았으면 비어 있습니다.
-         */
-        const Core::FString& GetSplatMapPath() const;
-
-        /**
-         * @brief 스플랫 맵(네 레이어 가중치 RGBA) 텍스처를 바꿉니다.
-         * @param Path 콘텐츠 폴더 기준의 이미지 경로입니다. 비우면 중립 기본 텍스처를 씁니다.
-         * @return 반영하면 true입니다. 파일을 읽을 수 없으면 false이며 기존 값을 유지합니다.
-         */
-        bool SetSplatMapPath(const Core::FString& Path);
-
-        /**
-         * @brief 레이어 0 Albedo 텍스처의 콘텐츠 경로를 반환합니다.
-         * @return UTF-8 경로이며 지정하지 않았으면 비어 있습니다.
-         */
-        const Core::FString& GetLayer0AlbedoPath() const;
-
-        /**
-         * @brief 레이어 0 Albedo 텍스처를 바꿉니다.
-         * @param Path 콘텐츠 폴더 기준의 이미지 경로입니다. 비우면 중립 기본 텍스처를 씁니다.
-         * @return 반영하면 true입니다. 파일을 읽을 수 없으면 false이며 기존 값을 유지합니다.
-         */
-        bool SetLayer0AlbedoPath(const Core::FString& Path);
-
-        /**
-         * @brief 레이어 1 Albedo 텍스처의 콘텐츠 경로를 반환합니다.
-         * @return UTF-8 경로이며 지정하지 않았으면 비어 있습니다.
-         */
-        const Core::FString& GetLayer1AlbedoPath() const;
-
-        /**
-         * @brief 레이어 1 Albedo 텍스처를 바꿉니다.
-         * @param Path 콘텐츠 폴더 기준의 이미지 경로입니다. 비우면 중립 기본 텍스처를 씁니다.
-         * @return 반영하면 true입니다. 파일을 읽을 수 없으면 false이며 기존 값을 유지합니다.
-         */
-        bool SetLayer1AlbedoPath(const Core::FString& Path);
-
-        /**
-         * @brief 레이어 2 Albedo 텍스처의 콘텐츠 경로를 반환합니다.
-         * @return UTF-8 경로이며 지정하지 않았으면 비어 있습니다.
-         */
-        const Core::FString& GetLayer2AlbedoPath() const;
-
-        /**
-         * @brief 레이어 2 Albedo 텍스처를 바꿉니다.
-         * @param Path 콘텐츠 폴더 기준의 이미지 경로입니다. 비우면 중립 기본 텍스처를 씁니다.
-         * @return 반영하면 true입니다. 파일을 읽을 수 없으면 false이며 기존 값을 유지합니다.
-         */
-        bool SetLayer2AlbedoPath(const Core::FString& Path);
-
-        /**
-         * @brief 레이어 3 Albedo 텍스처의 콘텐츠 경로를 반환합니다.
-         * @return UTF-8 경로이며 지정하지 않았으면 비어 있습니다.
-         */
-        const Core::FString& GetLayer3AlbedoPath() const;
-
-        /**
-         * @brief 레이어 3 Albedo 텍스처를 바꿉니다.
-         * @param Path 콘텐츠 폴더 기준의 이미지 경로입니다. 비우면 중립 기본 텍스처를 씁니다.
-         * @return 반영하면 true입니다. 파일을 읽을 수 없으면 false이며 기존 값을 유지합니다.
-         */
-        bool SetLayer3AlbedoPath(const Core::FString& Path);
-
-        /**
-         * @brief 레이어 0 노멀 텍스처의 콘텐츠 경로를 반환합니다.
-         * @return UTF-8 경로이며 지정하지 않았으면 비어 있습니다.
-         */
-        const Core::FString& GetLayer0NormalPath() const;
-
-        /**
-         * @brief 레이어 0 노멀 텍스처를 바꿉니다.
-         * @param Path 콘텐츠 폴더 기준의 이미지 경로입니다. 비우면 중립 기본 텍스처를 씁니다.
-         * @return 반영하면 true입니다. 파일을 읽을 수 없으면 false이며 기존 값을 유지합니다.
-         */
-        bool SetLayer0NormalPath(const Core::FString& Path);
-
-        /**
-         * @brief 레이어 1 노멀 텍스처의 콘텐츠 경로를 반환합니다.
-         * @return UTF-8 경로이며 지정하지 않았으면 비어 있습니다.
-         */
-        const Core::FString& GetLayer1NormalPath() const;
-
-        /**
-         * @brief 레이어 1 노멀 텍스처를 바꿉니다.
-         * @param Path 콘텐츠 폴더 기준의 이미지 경로입니다. 비우면 중립 기본 텍스처를 씁니다.
-         * @return 반영하면 true입니다. 파일을 읽을 수 없으면 false이며 기존 값을 유지합니다.
-         */
-        bool SetLayer1NormalPath(const Core::FString& Path);
-
-        /**
-         * @brief 레이어 2 노멀 텍스처의 콘텐츠 경로를 반환합니다.
-         * @return UTF-8 경로이며 지정하지 않았으면 비어 있습니다.
-         */
-        const Core::FString& GetLayer2NormalPath() const;
-
-        /**
-         * @brief 레이어 2 노멀 텍스처를 바꿉니다.
-         * @param Path 콘텐츠 폴더 기준의 이미지 경로입니다. 비우면 중립 기본 텍스처를 씁니다.
-         * @return 반영하면 true입니다. 파일을 읽을 수 없으면 false이며 기존 값을 유지합니다.
-         */
-        bool SetLayer2NormalPath(const Core::FString& Path);
-
-        /**
-         * @brief 레이어 3 노멀 텍스처의 콘텐츠 경로를 반환합니다.
-         * @return UTF-8 경로이며 지정하지 않았으면 비어 있습니다.
-         */
-        const Core::FString& GetLayer3NormalPath() const;
-
-        /**
-         * @brief 레이어 3 노멀 텍스처를 바꿉니다.
-         * @param Path 콘텐츠 폴더 기준의 이미지 경로입니다. 비우면 중립 기본 텍스처를 씁니다.
-         * @return 반영하면 true입니다. 파일을 읽을 수 없으면 false이며 기존 값을 유지합니다.
-         */
-        bool SetLayer3NormalPath(const Core::FString& Path);
-
-        /**
-         * @brief 레이어 0 반복 길이를 반환합니다.
-         */
-        Core::FLength GetTileLength0() const;
-
-        /**
-         * @brief 레이어 0 반복 길이를 바꿉니다.
-         */
-        bool SetTileLength0(Core::FLength Length);
-
-        /**
-         * @brief 레이어 1 반복 길이를 반환합니다.
-         */
-        Core::FLength GetTileLength1() const;
-
-        /**
-         * @brief 레이어 1 반복 길이를 바꿉니다.
-         */
-        bool SetTileLength1(Core::FLength Length);
-
-        /**
-         * @brief 레이어 2 반복 길이를 반환합니다.
-         */
-        Core::FLength GetTileLength2() const;
-
-        /**
-         * @brief 레이어 2 반복 길이를 바꿉니다.
-         */
-        bool SetTileLength2(Core::FLength Length);
-
-        /**
-         * @brief 레이어 3 반복 길이를 반환합니다.
-         */
-        Core::FLength GetTileLength3() const;
-
-        /**
-         * @brief 레이어 3 반복 길이를 바꿉니다.
-         */
-        bool SetTileLength3(Core::FLength Length);
-
-        /**
-         * @brief 레이어 타일링 UV를 구하는 좌표 공간을 반환합니다.
-         */
-        Engine::ESplatTilingSpace GetTilingSpace() const;
-
-        /**
-         * @brief 레이어 타일링 UV를 구하는 좌표 공간을 바꿉니다.
-         * @return 값이 유효하면 true입니다.
-         */
-        bool SetTilingSpace(Engine::ESplatTilingSpace Space);
-
-        /**
-         * @brief 스플랫 디버그 표시 방식을 반환합니다.
-         */
-        Engine::ESplatDebugMode GetSplatDebugMode() const;
-
-        /**
-         * @brief 스플랫 디버그 표시 방식을 바꿉니다.
-         * @return 값이 유효하면 true입니다.
-         */
-        bool SetSplatDebugMode(Engine::ESplatDebugMode Mode);
-
-        /**
-         * @brief 컴포넌트의 현재 상태를 복사한 프록시를 만들고, 머티리얼이 없으면 SplatBasic 머티리얼을, 스플랫 텍스처와 상수를 채웁니다.
-         * @return 렌더러에 전달할 프리미티브 프록시입니다.
+         * @brief 메시 컴포넌트의 프록시에 컴포넌트 배치, 소유 ALandscape의 LOD 설정과 스플랫 데이터를 더해 만듭니다.
+         * @details 언리얼 FLandscapeComponentSceneProxy처럼 렌더러가 LandscapeComponent를 구분해 LOD를 고르고, 컬링·LOD 통계를 셀 수 있게 합니다.
+         *          소유 ALandscape에 머티리얼이 없으면 SplatBasic 기본 머티리얼을 연결합니다.
+         * @return 현재 상태를 담은 프록시입니다.
          */
         Engine::FPrimitiveSceneProxy CreateSceneProxy() const override;
 
-        /**
-         * @brief 레이어 텍스처 한 번 반복의 길이(m)를 반환합니다.
-         * @param Layer 레이어 번호 0~3입니다.
-         * @return 반복 길이이며 범위 밖 번호이면 0입니다.
-         */
-        Core::FLength GetTileLength(Index_t Layer) const;
-
-        /**
-         * @brief 레이어 텍스처 한 번 반복의 길이(m)를 바꿉니다.
-         * @param Layer 레이어 번호 0~3입니다.
-         * @param Length 0보다 큰 길이입니다.
-         * @return 값이 유효해 반영하면 true입니다.
-         */
-        bool SetTileLength(Index_t Layer, Core::FLength Length);
-
-
     private:
         /**
-         * @brief 지정한 하이트맵과 현재 크기 설정으로 지형 메시를 만듭니다.
-         * @param Path 콘텐츠 폴더 기준의 PNG 경로입니다.
+         * @brief 소유 ALandscape에서 하이트맵과 설정을 읽어 컴포넌트 메시를 만듭니다.
          * @return 성공하면 true입니다. 실패하면 false이며 기존 메시를 바꾸지 않습니다.
          */
-        bool BuildMesh(const Core::FString& Path);
-
-        /**
-         * @brief 텍스처 슬롯 하나의 경로를 검증해 바꾸고 텍스처를 다시 해석합니다.
-         * @param Slot 0 스플랫 맵, 1~4 레이어 Albedo, 5~8 레이어 노멀입니다.
-         * @param Path 콘텐츠 폴더 기준 경로이며 비우면 기본 텍스처입니다.
-         * @return 반영하면 true입니다. 에셋 관리자가 있는데 파일을 읽을 수 없으면 false입니다.
-         */
-        bool SetTexturePathAt(Index_t Slot, const Core::FString& Path);
-
-        /**
-         * @brief 저장된 경로로 스플랫 텍스처 아홉 장을 에셋 관리자에서 다시 읽습니다.
-         */
-        void ResolveSplatTextures();
-
-        /**
-         * @brief 슬롯 번호에 해당하는 경로 멤버를 반환합니다.
-         */
-        Core::FString& PathSlot(Index_t Slot);
-
-        /**
-         * @brief 머티리얼이 없을 때 쓰는 SplatBasic 머티리얼을 처음 필요할 때 만들어 반환합니다.
-         */
-        Asset::UMaterial* GetFallbackMaterial() const;
+        bool BuildMesh();
 
     private:
         /**
-         * @brief 콘텐츠 폴더 기준의 하이트맵 경로입니다.
+         * @brief 지형의 첫 정점부터 이 컴포넌트의 첫 정점까지의 X 쿼드 수입니다.
          */
-        UPROPERTY(Edit, Serialize, Category = "Landscape", Getter = GetHeightmapPath, Setter = SetHeightmapPath)
-        Core::FString mHeightmapPath{};
+        UPROPERTY(Serialize, ReadOnly, Category = "Landscape", Getter = GetSectionBaseX, Setter = SetSectionBaseX)
+        Uint32 mSectionBaseX{};
 
         /**
-         * @brief 정점 사이의 수평 간격입니다.
+         * @brief 지형의 첫 정점부터 이 컴포넌트의 첫 정점까지의 Y 쿼드 수입니다.
          */
-        UPROPERTY(Edit, Serialize, Category = "Landscape", Getter = GetCellSize, Setter = SetCellSize)
-        Core::FLength mCellSize{};
+        UPROPERTY(Serialize, ReadOnly, Category = "Landscape", Getter = GetSectionBaseY, Setter = SetSectionBaseY)
+        Uint32 mSectionBaseY{};
 
         /**
-         * @brief 하이트맵 최댓값에 대응하는 높이입니다.
-         */
-        UPROPERTY(Edit, Serialize, Category = "Landscape", Getter = GetMaxHeight, Setter = SetMaxHeight)
-        Core::FLength mMaxHeight{};
-
-        /**
-         * @brief 스플랫 맵(네 레이어 가중치 RGBA) 텍스처의 콘텐츠 경로입니다.
-         */
-        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "SplatMap", Meta = (AssetType = "Texture", EmptyLabel = "Default"), Getter = GetSplatMapPath, Setter = SetSplatMapPath)
-        Core::FString mSplatMapPath{};
-
-        /**
-         * @brief 레이어 0 Albedo 텍스처의 콘텐츠 경로입니다.
-         */
-        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer0Albedo", Meta = (AssetType = "Texture", EmptyLabel = "Default"), Getter = GetLayer0AlbedoPath, Setter = SetLayer0AlbedoPath)
-        Core::FString mLayer0AlbedoPath{};
-
-        /**
-         * @brief 레이어 1 Albedo 텍스처의 콘텐츠 경로입니다.
-         */
-        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer1Albedo", Meta = (AssetType = "Texture", EmptyLabel = "Default"), Getter = GetLayer1AlbedoPath, Setter = SetLayer1AlbedoPath)
-        Core::FString mLayer1AlbedoPath{};
-
-        /**
-         * @brief 레이어 2 Albedo 텍스처의 콘텐츠 경로입니다.
-         */
-        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer2Albedo", Meta = (AssetType = "Texture", EmptyLabel = "Default"), Getter = GetLayer2AlbedoPath, Setter = SetLayer2AlbedoPath)
-        Core::FString mLayer2AlbedoPath{};
-
-        /**
-         * @brief 레이어 3 Albedo 텍스처의 콘텐츠 경로입니다.
-         */
-        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer3Albedo", Meta = (AssetType = "Texture", EmptyLabel = "Default"), Getter = GetLayer3AlbedoPath, Setter = SetLayer3AlbedoPath)
-        Core::FString mLayer3AlbedoPath{};
-
-        /**
-         * @brief 레이어 0 노멀 텍스처의 콘텐츠 경로입니다.
-         */
-        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer0Normal", Meta = (AssetType = "Texture", EmptyLabel = "Default"), Getter = GetLayer0NormalPath, Setter = SetLayer0NormalPath)
-        Core::FString mLayer0NormalPath{};
-
-        /**
-         * @brief 레이어 1 노멀 텍스처의 콘텐츠 경로입니다.
-         */
-        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer1Normal", Meta = (AssetType = "Texture", EmptyLabel = "Default"), Getter = GetLayer1NormalPath, Setter = SetLayer1NormalPath)
-        Core::FString mLayer1NormalPath{};
-
-        /**
-         * @brief 레이어 2 노멀 텍스처의 콘텐츠 경로입니다.
-         */
-        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer2Normal", Meta = (AssetType = "Texture", EmptyLabel = "Default"), Getter = GetLayer2NormalPath, Setter = SetLayer2NormalPath)
-        Core::FString mLayer2NormalPath{};
-
-        /**
-         * @brief 레이어 3 노멀 텍스처의 콘텐츠 경로입니다.
-         */
-        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer3Normal", Meta = (AssetType = "Texture", EmptyLabel = "Default"), Getter = GetLayer3NormalPath, Setter = SetLayer3NormalPath)
-        Core::FString mLayer3NormalPath{};
-
-        /**
-         * @brief 레이어 0 텍스처 한 번 반복의 길이입니다.
-         */
-        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer0TileLength", Getter = GetTileLength0, Setter = SetTileLength0)
-        Core::FLength mTileLength0{};
-
-        /**
-         * @brief 레이어 1 텍스처 한 번 반복의 길이입니다.
-         */
-        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer1TileLength", Getter = GetTileLength1, Setter = SetTileLength1)
-        Core::FLength mTileLength1{};
-
-        /**
-         * @brief 레이어 2 텍스처 한 번 반복의 길이입니다.
-         */
-        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer2TileLength", Getter = GetTileLength2, Setter = SetTileLength2)
-        Core::FLength mTileLength2{};
-
-        /**
-         * @brief 레이어 3 텍스처 한 번 반복의 길이입니다.
-         */
-        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer3TileLength", Getter = GetTileLength3, Setter = SetTileLength3)
-        Core::FLength mTileLength3{};
-
-        /**
-         * @brief 레이어 타일링 UV를 구하는 좌표 공간입니다.
-         */
-        UPROPERTY(Edit, Serialize, Category = "Splat", Getter = GetTilingSpace, Setter = SetTilingSpace)
-        Engine::ESplatTilingSpace mTilingSpace{Engine::ESplatTilingSpace::Local};
-
-        /**
-         * @brief 최종 색 대신 보여 줄 스플랫 중간 값입니다.
-         */
-        UPROPERTY(Edit, Serialize, Category = "Splat", Getter = GetSplatDebugMode, Setter = SetSplatDebugMode)
-        Engine::ESplatDebugMode mSplatDebugMode{Engine::ESplatDebugMode::None};
-
-        /**
-         * @brief 지형 메시입니다. 렌더 프록시가 주소를 참조하므로 한 번 만들면 객체를 유지하고 내용만 교체합니다.
+         * @brief 컴포넌트 메시입니다. 렌더 프록시가 주소를 참조하므로 한 번 만들면 객체를 유지하고 내용만 교체합니다.
          */
         std::unique_ptr<Asset::UStaticMesh> mLandscapeMesh{};
 
         /**
-         * @brief 높이 필드의 원본 샘플과 대체 삼각형 메시 데이터를 보관하는 정적 충돌 셋업입니다.
+         * @brief 컴포넌트 범위의 높이 필드 샘플과 대체 삼각형 메시 데이터를 보관하는 정적 충돌 셋업입니다.
          */
         std::unique_ptr<PhysicsRuntime::UBodySetup> mLandscapeBodySetup{};
 
         /**
-         * @brief 현재 설정에 해당하는 지형 메시가 있는지 나타냅니다.
+         * @brief 현재 설정에 해당하는 컴포넌트 메시가 있는지 나타냅니다.
          */
         bool mHasMesh{};
-
-        /**
-         * @brief 슬롯별로 해석한 텍스처의 비소유 주소입니다. 소유는 에셋 관리자 캐시입니다.
-         */
-        Core::TStaticArray<CoreUObject::TObjectRef<Asset::UTexture2D>, 9> mTextures{};
-
-        /**
-         * @brief 머티리얼이 없을 때 쓰는 SplatBasic 머티리얼이며 처음 필요할 때 만듭니다.
-         */
-        mutable std::unique_ptr<Asset::UMaterial> mFallbackMaterial{};
     };
 
 }

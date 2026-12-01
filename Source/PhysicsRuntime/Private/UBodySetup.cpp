@@ -77,12 +77,13 @@ namespace PhysicsRuntime {
     /**
      * @brief 정적 바디의 높이 필드를 쿠킹할 샘플과 격자 설정을 보관합니다.
      */
-    void PhysicsRuntime::UBodySetup::SetHeightField(Uint32 CountX, Uint32 CountY, Core::TArray<std::uint16_t> Heights, Core::FLength CellSize, Core::FLength MaxHeight) {
+    void PhysicsRuntime::UBodySetup::SetHeightField(Uint32 CountX, Uint32 CountY, Core::TArray<std::uint16_t> Heights, Core::FLength CellSize, Core::FLength MaxHeight, const FVector& Origin) {
         mHeightFieldHeights = std::move(Heights);
         mHeightFieldCountX = CountX;
         mHeightFieldCountY = CountY;
         mHeightFieldCellSize = CellSize;
         mHeightFieldMaxHeight = MaxHeight;
+        mHeightFieldOrigin = Origin;
     }
 
     /**
@@ -226,11 +227,11 @@ namespace PhysicsRuntime {
             };
             const physx::PxHeightFieldGeometry Geometry{HeightField.get(), {}, HeightScale, CellSizeY, CellSizeX};
 
-            // PhysX의 행, 열, 높이를 각각 엔진 로컬 Y, X, Z에 맞추고 격자를 가운데에 놓습니다.
+            // PhysX의 행, 열, 높이를 각각 엔진 로컬 Y, X, Z에 맞추고 첫 샘플을 지정한 바디 로컬 위치에 놓습니다.
             const physx::PxTransform LocalPose{
                 physx::PxVec3{
-                    -0.5f * CellSizeX * static_cast<float>(mHeightFieldCountX - 1),
-                    -0.5f * CellSizeY * static_cast<float>(mHeightFieldCountY - 1),
+                    mHeightFieldOrigin.x * Scale.x,
+                    mHeightFieldOrigin.y * Scale.y,
                     HeightOffset
                 },
                 physx::PxQuat{0.5f, 0.5f, 0.5f, 0.5f}

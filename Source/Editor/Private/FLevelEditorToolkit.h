@@ -39,6 +39,7 @@ namespace Editor {
     class FEditorSettings;
     class FEditorShell;
     class FAssetImportController;
+    class FNewLandscapeController;
     class FContentBrowserWidget;
     class FAssetEditorManager;
 }
@@ -246,6 +247,11 @@ namespace Editor {
          * @brief 파일 가져오기와 드롭을 처리하는 공유 서비스입니다.
          */
         std::unique_ptr<Editor::FAssetImportController> mImports{};
+
+        /**
+         * @brief 하이트맵과 지형 구성을 정해 지형 액터를 만드는 새 랜드스케이프 창입니다.
+         */
+        std::unique_ptr<Editor::FNewLandscapeController> mNewLandscape{};
 
         /**
          * @brief 탭 관리자가 소유하는 콘텐츠 브라우저의 비소유 주소입니다.

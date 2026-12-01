@@ -13,6 +13,7 @@
 #include "Core/Types.h"
 
 #include <memory>
+#include <span>
 
 #include <d3d11.h>
 
@@ -126,6 +127,18 @@ namespace Renderer {
         static Index_t GetClothAssetIndex(const Renderer::FScenePrimitive& Primitive, Index_t SubMeshIndex);
 
     private:
+        /**
+         * @brief LandscapeComponent의 드로 명령을 이번 뷰의 LOD 조합에 맞는 인덱스 버퍼와 구간으로 바꿉니다.
+         * @details LOD와 네 변의 LOD는 렌더러가 뷰마다 한 번 구한 표(FRenderer::UpdateLandscapeLODs)에서 읽으므로 그림자 깊이도 화면과 같은 LOD로 그립니다.
+         *          변의 LOD가 내부와 다르면 경계를 이웃의 거친 격자에 붙인 인덱스 변형으로 그립니다.
+         *          표에 없거나 공유 버퍼를 만들 수 없으면 명령을 바꾸지 않아 메시의 LOD 0 인덱스로 그립니다.
+         *          Landscape LOD 표시 모드의 불투명 패스이면 머티리얼을 그 LOD 색의 unlit 머티리얼로 바꿉니다.
+         * @param[in] Primitive 프록시에 컴포넌트 배치와 LOD 설정이 있는 렌더 프리미티브입니다.
+         * @param[in] Family 파이프라인을 고를 표시 모드를 가진 현재 뷰 요청입니다.
+         * @param[in,out] Commands 이 프리미티브가 방금 추가한 드로 명령입니다.
+         */
+        void ApplyLandscapeLOD(const Renderer::FScenePrimitive& Primitive, const Engine::FSceneViewFamily& Family, std::span<Renderer::FMeshDrawCommand> Commands);
+
         void AddParticleCommands(const Renderer::FScenePrimitive& Primitive, const Engine::FSceneViewFamily& Family, const FMatrix& ViewProjection, Core::TArray<Renderer::FMeshDrawCommand>& Commands, Uint32& Primitives);
 
     protected:

@@ -232,8 +232,9 @@ namespace PhysicsRuntime {
          * @param[in] Heights 행 우선 순서의 16비트 높이입니다.
          * @param[in] CellSize 수평 샘플 간격입니다.
          * @param[in] MaxHeight 최댓값 65535에 대응하는 바디 로컬 높이입니다.
+         * @param[in] Origin 첫 샘플(행 0, 열 0)이 놓일 바디 로컬 위치이며 X와 Y만 사용합니다. LandscapeComponent는 SectionBase × CellSize를 넘깁니다.
          */
-        void SetHeightField(Uint32 CountX, Uint32 CountY, Core::TArray<std::uint16_t> Heights, Core::FLength CellSize, Core::FLength MaxHeight);
+        void SetHeightField(Uint32 CountX, Uint32 CountY, Core::TArray<std::uint16_t> Heights, Core::FLength CellSize, Core::FLength MaxHeight, const FVector& Origin);
 
         /**
          * @brief 바디 생성에 사용할 충돌 형상 데이터가 있는지 확인합니다.
@@ -267,6 +268,11 @@ namespace PhysicsRuntime {
         Uint32 mHeightFieldCountY{};
         Core::FLength mHeightFieldCellSize{};
         Core::FLength mHeightFieldMaxHeight{};
+
+        /**
+         * @brief 높이 필드의 첫 샘플이 놓일 바디 로컬 위치입니다. X와 Y만 사용합니다.
+         */
+        FVector mHeightFieldOrigin{};
 
         /**
          * @brief 바디의 모든 충돌 형상에 적용할 물리 재질입니다.

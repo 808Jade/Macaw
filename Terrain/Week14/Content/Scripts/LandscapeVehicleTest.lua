@@ -27,8 +27,12 @@ function BeginPlay()
     State.Camera = assert(World.FindActor("Vehicle Chase Camera"))
     State.Spawn = Actor:GetActorTransform()
     local Landscape = assert(World.FindActor("Vehicle Test Landscape"))
-    local Surface = assert(Landscape:GetComponentByClass("ULandscapeComponent"))
-    assert(Surface:SetVehicleDrivable(true), "The test Landscape requires a physics body.")
+    -- Landscape는 컴포넌트마다 충돌 바디가 따로 있으므로 모든 LandscapeComponent를 바퀴가 밟을 수 있는 면으로 표시합니다.
+    local Surfaces = Landscape:GetComponentsByClass("ULandscapeComponent")
+    assert(#Surfaces > 0, "The test Landscape has no LandscapeComponent.")
+    for _, Surface in ipairs(Surfaces) do
+        assert(Surface:SetVehicleDrivable(true), "The test Landscape requires a physics body.")
+    end
     assert(World.SetActiveCamera(State.Camera))
     assert(Script:SetTickGroup(TickGroup.PostPhysics))
     UpdateCamera()

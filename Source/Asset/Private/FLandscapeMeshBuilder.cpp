@@ -1,30 +1,110 @@
 /**
  * @file FLandscapeMeshBuilder.cpp
- * @brief 하이트맵 지형 메시 생성의 구현입니다.
+ * @brief 지형 컴포넌트 메시 생성의 구현입니다.
  * @ingroup Asset
  */
 
 #include "Asset/FLandscapeMeshBuilder.h"
 #include "Asset/FHeightmap.h"
 #include "Asset/FMeshData.h"
+#include "Asset/LandscapeDataAccess.h"
 #include "Core/Math/FVector.h"
 
 #include <cmath>
-#include <limits>
 #include <utility>
 
 namespace Asset {
 
     /**
-     * @brief 하이트맵으로 위치·법선·탄젠트·UV·인덱스를 채웁니다.
+     * @brief 서브섹션 크기에 따른 LOD 단계 수를 반환합니다.
      */
-    bool Asset::FLandscapeMeshBuilder::Build(const Asset::FHeightmap& Heightmap, Core::FLength CellSize, Core::FLength MaxHeight, Asset::FMeshData& MeshData, Core::FString& Error) {
+    Uint32 Asset::FLandscapeMeshBuilder::GetLODCount(Uint32 SubsectionSizeQuads) {
+        if (!Asset::LandscapeDataAccess::IsValidSubsectionSizeQuads(SubsectionSizeQuads)) {
+            return 0;
+        }
+
+        Uint32 Count{1};
+
+        for (Uint32 Size{SubsectionSizeQuads}; Size > Asset::LandscapeDataAccess::MinSubsectionSizeQuads; Size /= 2) {
+            ++Count;
+        }
+
+        return Count;
+    }
+
+    /**
+     * @brief 컴포넌트 하나를 한 LOD로 그리는 삼각형 인덱스를 뒤에 덧붙입니다.
+     */
+    void Asset::FLandscapeMeshBuilder::AppendLODIndices(Uint32 SubsectionSizeQuads, Uint32 NumSubsections, const Asset::FLandscapeComponentLOD& LOD, Core::TArray<Uint32>& Indices) {
+        using FEdge = Asset::FLandscapeComponentLOD;
+
+        const Uint32 SubsectionSizeVerts{SubsectionSizeQuads + 1};
+        const Uint32 ComponentSizeQuads{SubsectionSizeQuads * NumSubsections};
+        const Uint32 Step{1u << LOD.mLOD};
+        const Uint32 LODQuads{SubsectionSizeQuads / Step};
+
+        // Value를 2^EdgeLOD의 배수로 내립니다. 서브섹션 경계는 모든 LOD 간격의 배수이므로 같은 서브섹션 안에 머뭅니다.
+        const auto Snap{[](Uint32 Value, Uint32 EdgeLOD) {
+            return (Value >> EdgeLOD) << EdgeLOD;
+        }};
+
+        Indices.reserve(Indices.size() + static_cast<std::size_t>(NumSubsections) * NumSubsections * LODQuads * LODQuads * 6);
+
+        for (Uint32 SubY{}; SubY < NumSubsections; ++SubY) {
+            for (Uint32 SubX{}; SubX < NumSubsections; ++SubX) {
+                const Uint32 SubsectionBaseVertex{(SubY * NumSubsections + SubX) * SubsectionSizeVerts * SubsectionSizeVerts};
+                const Uint32 SubsectionX{SubX * SubsectionSizeQuads};
+                const Uint32 SubsectionY{SubY * SubsectionSizeQuads};
+
+                // 컴포넌트 좌표 (X, Y)의 정점을, 경계 변 위에 있으면 그 변의 LOD 격자로 붙인 뒤 이 서브섹션의 정점 번호로 바꿉니다.
+                const auto GetVertex{[&](Uint32 X, Uint32 Y) {
+                    if (X == 0) {
+                        Y = Snap(Y, LOD.mEdgeLODs[FEdge::EdgeMinX]);
+                    } else if (X == ComponentSizeQuads) {
+                        Y = Snap(Y, LOD.mEdgeLODs[FEdge::EdgeMaxX]);
+                    }
+
+                    if (Y == 0) {
+                        X = Snap(X, LOD.mEdgeLODs[FEdge::EdgeMinY]);
+                    } else if (Y == ComponentSizeQuads) {
+                        X = Snap(X, LOD.mEdgeLODs[FEdge::EdgeMaxY]);
+                    }
+
+                    return SubsectionBaseVertex + (Y - SubsectionY) * SubsectionSizeVerts + (X - SubsectionX);
+                }};
+
+                const auto AddTriangle{[&Indices](Uint32 First, Uint32 Second, Uint32 Third) {
+                    // 붙이기로 두 정점이 같아진 삼각형은 면적이 0이므로 그리지 않습니다.
+                    if (First != Second && Second != Third && Third != First) {
+                        Indices.insert(Indices.end(), {First, Second, Third});
+                    }
+                }};
+
+                // 쿼드 한 칸이 Step개의 원래 쿼드를 덮도록 정점을 Step 간격으로 건너뜁니다.
+                for (Uint32 QuadY{}; QuadY < LODQuads; ++QuadY) {
+                    for (Uint32 QuadX{}; QuadX < LODQuads; ++QuadX) {
+                        const Uint32 X0{SubsectionX + QuadX * Step};
+                        const Uint32 Y0{SubsectionY + QuadY * Step};
+                        const Uint32 TopLeft{GetVertex(X0, Y0)};
+                        const Uint32 TopRight{GetVertex(X0 + Step, Y0)};
+                        const Uint32 BottomLeft{GetVertex(X0, Y0 + Step)};
+                        const Uint32 BottomRight{GetVertex(X0 + Step, Y0 + Step)};
+
+                        AddTriangle(TopLeft, TopRight, BottomRight);
+                        AddTriangle(TopLeft, BottomRight, BottomLeft);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * @brief 하이트맵의 지정한 컴포넌트 영역으로 위치·법선·탄젠트·UV·인덱스를 채웁니다.
+     */
+    bool Asset::FLandscapeMeshBuilder::BuildComponent(const Asset::FHeightmap& Heightmap, Core::FLength CellSize, Core::FLength MaxHeight, Uint32 SubsectionSizeQuads, Uint32 NumSubsections, Int32 HeightmapOffsetX, Int32 HeightmapOffsetY, Uint32 SectionBaseX, Uint32 SectionBaseY, Asset::FMeshData& MeshData, Core::FString& Error) {
         Error.clear();
 
-        const Uint32 Width{Heightmap.GetWidth()};
-        const Uint32 Height{Heightmap.GetHeight()};
-
-        if (Width < 2 || Height < 2) {
+        if (Heightmap.GetWidth() < 2 || Heightmap.GetHeight() < 2) {
             Error = "The heightmap must be at least 2x2 pixels";
 
             return false;
@@ -39,69 +119,58 @@ namespace Asset {
             return false;
         }
 
-        // 메시 검증과 GPU 버퍼가 허용하는 바이트 크기를 넘기 전에 거부합니다.
-        constexpr Uint64 MaximumBytes{std::numeric_limits<Uint32>::max()};
-        const Uint64 VertexCount{static_cast<Uint64>(Width) * Height};
-        const Uint64 IndexCount{static_cast<Uint64>(Width - 1) * (Height - 1) * 6};
-
-        if (VertexCount > MaximumBytes / (sizeof(float) * 7) || IndexCount > MaximumBytes / sizeof(Uint32)) {
-            Error = "The heightmap is too large for a single mesh";
+        if (NumSubsections == 0 || NumSubsections > Asset::LandscapeDataAccess::MaxNumSubsections) {
+            Error = "The landscape must have 1x1 or 2x2 sections per component";
 
             return false;
         }
+
+        if (!Asset::LandscapeDataAccess::IsValidSubsectionSizeQuads(SubsectionSizeQuads)) {
+            Error = "The landscape section size must be a power of two from 8 to 256 quads";
+
+            return false;
+        }
+
+        const Uint32 SubsectionSizeVerts{SubsectionSizeQuads + 1};
+        const std::size_t VertexCount{static_cast<std::size_t>(NumSubsections) * NumSubsections * SubsectionSizeVerts * SubsectionSizeVerts};
 
         Asset::FMeshData Result{};
         Core::TArray<FVector>& Positions{Result.GetPositions()};
         Core::TArray<FVector>& Normals{Result.GetNormals()};
         Core::TArray<FVector4>& Tangents{Result.GetTangents()};
-        Core::TArray<Uint32>& Indices{Result.GetIndices()};
 
         Result.GetUVChannels().resize(1);
 
         Core::TArray<FVector2>& UVs{Result.GetUVChannels().front()};
 
-        Positions.reserve(static_cast<std::size_t>(VertexCount));
-        Normals.reserve(static_cast<std::size_t>(VertexCount));
-        Tangents.reserve(static_cast<std::size_t>(VertexCount));
-        UVs.reserve(static_cast<std::size_t>(VertexCount));
-        Indices.reserve(static_cast<std::size_t>(IndexCount));
+        Positions.reserve(VertexCount);
+        Normals.reserve(VertexCount);
+        Tangents.reserve(VertexCount);
+        UVs.reserve(VertexCount);
 
-        const float HeightScale{Amplitude / static_cast<float>(std::numeric_limits<std::uint16_t>::max())};
-        const float OriginX{-0.5f * Spacing * static_cast<float>(Width - 1)};
-        const float OriginY{-0.5f * Spacing * static_cast<float>(Height - 1)};
-        const auto GetElevation{[&Heightmap, HeightScale](Uint32 X, Uint32 Y) {
-            return static_cast<float>(Heightmap.GetValue(X, Y)) * HeightScale;
-        }};
+        for (Uint32 SubY{}; SubY < NumSubsections; ++SubY) {
+            for (Uint32 SubX{}; SubX < NumSubsections; ++SubX) {
+                const Uint32 BaseX{SectionBaseX + SubX * SubsectionSizeQuads};
+                const Uint32 BaseY{SectionBaseY + SubY * SubsectionSizeQuads};
 
-        for (Uint32 Y{}; Y < Height; ++Y) {
-            // 가장자리에는 바깥 이웃이 없으므로 자기 자신과의 한쪽 차분을 사용합니다.
-            const Uint32 Previous{Y > 0 ? Y - 1 : Y};
-            const Uint32 Next{Y + 1 < Height ? Y + 1 : Y};
+                for (Uint32 LocalY{}; LocalY < SubsectionSizeVerts; ++LocalY) {
+                    for (Uint32 LocalX{}; LocalX < SubsectionSizeVerts; ++LocalX) {
+                        const Uint32 VertexX{BaseX + LocalX};
+                        const Uint32 VertexY{BaseY + LocalY};
+                        const FVector Normal{Asset::LandscapeDataAccess::GetLocalNormal(Heightmap, CellSize, MaxHeight, HeightmapOffsetX, HeightmapOffsetY, VertexX, VertexY)};
 
-            for (Uint32 X{}; X < Width; ++X) {
-                const Uint32 Left{X > 0 ? X - 1 : X};
-                const Uint32 Right{X + 1 < Width ? X + 1 : X};
-                const float SlopeX{(GetElevation(Right, Y) - GetElevation(Left, Y)) / (Spacing * static_cast<float>(Right - Left))};
-                const float SlopeY{(GetElevation(X, Next) - GetElevation(X, Previous)) / (Spacing * static_cast<float>(Next - Previous))};
-
-                Positions.emplace_back(OriginX + Spacing * static_cast<float>(X), OriginY + Spacing * static_cast<float>(Y), GetElevation(X, Y));
-                Normals.push_back(FVector{-SlopeX, -SlopeY, 1.0f}.Normalized());
-                Tangents.emplace_back(FVector{1.0f, 0.0f, SlopeX}.Normalized(), 1.0f);
-                UVs.emplace_back(static_cast<float>(X) / static_cast<float>(Width - 1), static_cast<float>(Y) / static_cast<float>(Height - 1));
+                        Positions.push_back(Asset::LandscapeDataAccess::GetLocalVertex(Heightmap, CellSize, MaxHeight, HeightmapOffsetX, HeightmapOffsetY, VertexX, VertexY));
+                        Normals.push_back(Normal);
+                        // 법선과 +Y의 외적은 +X 방향 접선 (1, 0, dh/dx)과 같은 방향입니다.
+                        Tangents.emplace_back(FVector{Normal.z, 0.0f, -Normal.x}.Normalized(), 1.0f);
+                        UVs.push_back(Asset::LandscapeDataAccess::GetHeightmapUV(Heightmap, HeightmapOffsetX, HeightmapOffsetY, VertexX, VertexY));
+                    }
+                }
             }
         }
 
-        // 삼각형의 정점 순서는 기본 Plane 프리미티브와 같아야 윗면이 앞면이 됩니다.
-        for (Uint32 Y{}; Y + 1 < Height; ++Y) {
-            for (Uint32 X{}; X + 1 < Width; ++X) {
-                const Uint32 TopLeft{Y * Width + X};
-                const Uint32 TopRight{TopLeft + 1};
-                const Uint32 BottomLeft{TopLeft + Width};
-                const Uint32 BottomRight{BottomLeft + 1};
-
-                Indices.insert(Indices.end(), {TopLeft, TopRight, BottomRight, TopLeft, BottomRight, BottomLeft});
-            }
-        }
+        // CPU 메시는 피킹·물리가 쓰는 LOD 0만 가집니다. 삼각형의 정점 순서는 기본 Plane 프리미티브와 같아야 윗면이 앞면이 됩니다.
+        AppendLODIndices(SubsectionSizeQuads, NumSubsections, Asset::FLandscapeComponentLOD::MakeUniform(0), Result.GetIndices());
 
         Result.ComputeBounds();
         MeshData = std::move(Result);

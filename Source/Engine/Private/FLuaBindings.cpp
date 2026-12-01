@@ -528,7 +528,21 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
         }
         return sol::nullopt;
     };
-    Actor["GetComponentByName"] = [](const FActorRef& Ref, const Core::FString& Name) -> sol::optional<FLuaComponentRef> {
+    // 지형처럼 같은 클래스의 컴포넌트가 여러 개인 액터를 위해, 일치하는 컴포넌트를 소유 순서대로 모두 배열 테이블로 반환합니다.
+    Actor["GetComponentsByClass"] = [](const FActorRef& Ref, const Core::FString& ClassName) {
+        const auto* Class{CoreUObject::FReflectionRegistry::FindClass(ClassName)};
+        if (Class == nullptr || !Class->IsChildOf(Engine::UActorComponent::StaticClass())) {
+            throw sol::error{"Invalid component class: " + ClassName};
+        }
+        Core::TArray<FLuaComponentRef> Found{};
+        for (const auto& Component : Ref.Resolve().GetComponents()) {
+            if (Component->IsA(Class)) {
+                Found.push_back(FLuaComponentRef{Component.get()});
+            }
+        }
+        return sol::as_table(std::move(Found));
+    };
+    Actor["GetComponentByName"] =[](const FActorRef& Ref, const Core::FString& Name) -> sol::optional<FLuaComponentRef> {
         for (const auto& Component : Ref.Resolve().GetComponents()) {
             if (Component->GetName() == Name) {
                 return FLuaComponentRef{Component.get()};

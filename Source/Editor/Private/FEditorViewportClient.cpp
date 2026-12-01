@@ -539,6 +539,7 @@ namespace Editor {
         mContext->DrawClothGridTest(mDrawInterface, mLineThickness);
         mContext->DrawClothAssetTest(mDrawInterface, mLineThickness);
         mContext->DrawClothSimTest(mDrawInterface, mLineThickness);
+        mContext->DrawViewportOverlays(mDrawInterface, mLineThickness);
 
         // 켜져 있으면 월드의 스켈레탈 메시 컴포넌트마다 마지막 천 결과를 그립니다.
         if (mContext->IsClothDebugDrawEnabled() && World->GetPersistentLevel() != nullptr) {
@@ -1350,7 +1351,8 @@ namespace Editor {
         if (Mode == Engine::EViewMode::PhysicsBodies) {
             mGizmo.Cancel();
             mViewMode = Mode;
-        } else if (Engine::IsBufferVisualization(Mode)) {
+        } else if (Engine::IsBufferVisualization(Mode) || Mode == Engine::EViewMode::LandscapeLOD) {
+            // Landscape LOD는 버퍼 시각화처럼 컬러 모드를 바꾸지 않아, 다른 모드로 돌아갈 때 마지막 Lit 계열 모드를 씁니다.
             mViewMode = Mode;
         } else if (Mode == Engine::EViewMode::Lit_Phong || Mode == Engine::EViewMode::Lit_Gouraud || Mode == Engine::EViewMode::Lit_Lambert || Mode == Engine::EViewMode::Unlit || Mode == Engine::EViewMode::Wireframe) {
             mViewMode = Mode;

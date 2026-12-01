@@ -9,6 +9,8 @@
 
 #include "FScene.h"
 #include "FScenePrimitive.h"
+#include "FLandscapeSharedBuffers.h"
+#include "Renderer/Renderer.h"
 #include "Asset/UMaterial.h"
 #include "Asset/UStaticMesh.h"
 #include "Asset/USkeletalMesh.h"
@@ -113,6 +115,10 @@ namespace Renderer {
             AddCommands(Primitive, *Mesh, Family, Commands, nullptr);
 
             if (Commands.size() != PreviousCount) {
+                if (Primitive.mProxy.mLandscape.has_value()) {
+                    ApplyLandscapeLOD(Primitive, Family, std::span{Commands}.subspan(PreviousCount));
+                }
+
                 ++Primitives;
             }
         }};
@@ -156,6 +162,50 @@ namespace Renderer {
         });
 
         return true;
+    }
+
+    /**
+     * @brief LandscapeComponent의 드로 명령을 이번 뷰에서 고른 LOD의 공유 인덱스 구간으로 바꿉니다.
+     */
+    void Renderer::FMeshPass::ApplyLandscapeLOD(const Renderer::FScenePrimitive& Primitive, const Engine::FSceneViewFamily& Family, std::span<Renderer::FMeshDrawCommand> Commands) {
+        const auto Found{mRenderer->mLandscapeLODs.find(Primitive.mProxy.mId)};
+
+        if (Found == mRenderer->mLandscapeLODs.end()) {
+            return;
+        }
+
+        const Engine::FLandscapeSceneProxyData& Landscape{*Primitive.mProxy.mLandscape};
+        Renderer::FLandscapeSharedBuffers* Buffers{mRenderer->GetLandscapeSharedBuffers(Landscape.mSubsectionSizeQuads, Landscape.mNumSubsections)};
+
+        if (Buffers == nullptr || Found->second.mLOD >= Buffers->GetLODCount()) {
+            return;
+        }
+
+        const Renderer::FLandscapeSharedBuffers::FDrawRange Range{Buffers->GetDrawRange(mDevice, Found->second)};
+
+        // 정점 버퍼는 그대로 두고 인덱스 버퍼와 구간만 바꾸는 것이 Geo-mipmapping의 LOD 전환입니다.
+        for (Renderer::FMeshDrawCommand& Command : Commands) {
+            Command.mFirstIndex = Range.mFirstIndex;
+            Command.mIndexCount = Range.mIndexCount;
+            Command.mLandscapeIndexBuffer = Range.mIndexBuffer;
+        }
+
+        // 언리얼 랜드스케이프 LOD 보기와 같이 컴포넌트 전체를 고른 LOD의 색으로 조명 없이 칠합니다. 그림자 깊이 패스는 머티리얼을 쓰지 않으므로 그대로 둡니다.
+        if (!mRenderer->mLandscapeLODView || GetType() != Renderer::EMeshPass::OpaqueMeshPass) {
+            return;
+        }
+
+        Asset::UMaterial* Material{mRenderer->GetLandscapeLODMaterial(Found->second.mLOD, Landscape.mForcedLOD >= 0)};
+        Renderer::FMaterialPipeline* Pipeline{Material != nullptr && Material->CreateResources(mDevice, mContext) ? mRenderer->GetMaterialPipeline(*Material, Family.mViewMode, false, false) : nullptr};
+
+        if (Pipeline == nullptr) {
+            return;
+        }
+
+        for (Renderer::FMeshDrawCommand& Command : Commands) {
+            Command.mMaterial = Material;
+            Command.mPipeline = Pipeline;
+        }
     }
 
     Asset::UMaterial* Renderer::FMeshPass::ResolveMaterial(const Renderer::FScenePrimitive& Primitive, Index_t MaterialIndex, Asset::UMaterial* Default, const Engine::FParticleMeshBatch* ParticleBatch) {
