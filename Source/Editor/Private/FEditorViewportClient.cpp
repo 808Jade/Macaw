@@ -20,6 +20,7 @@
 #include "Engine/SpriteGeometry.h"
 #include "Engine/MeshPicking.h"
 #include "Engine/PrimitiveMesh.h"
+#include "Engine/Component/ULandscapeComponent.h"
 #include "Engine/Component/UShapeComponent.h"
 #include "Engine/Component/USkeletalMeshComponent.h"
 #include "Engine/ULevel.h"
@@ -608,7 +609,10 @@ namespace Editor {
                 for (const auto& Component : Actor->GetComponents()) {
                     auto* Primitive{CoreUObject::Cast<Engine::UPrimitiveComponent>(Component.get())};
 
-                    if (Primitive != nullptr && Primitive->ShouldCreateRenderState() && (mShowFlags.mBounds || Highlight)) {
+                    // 언리얼과 같이 지형은 선택해도 LandscapeComponent마다 경계 상자를 그리지 않고, Bounds 표시 플래그를 켰을 때만 그립니다.
+                    const bool HighlightBounds{Highlight && CoreUObject::Cast<Engine::ULandscapeComponent>(Primitive) == nullptr};
+
+                    if (Primitive != nullptr && Primitive->ShouldCreateRenderState() && (mShowFlags.mBounds || HighlightBounds)) {
                         const bool DepthTest{!Highlight || CoreUObject::Cast<Engine::UBillboardComponent>(Primitive) != nullptr || CoreUObject::Cast<Engine::UBillboardTextComponent>(Primitive) != nullptr};
 
                         mDrawInterface.DrawBox(CalcComponentBounds(Primitive, View), Highlight ? FVector{1.0f, 0.65f, 0.15f} : FVector{0.25f, 0.8f, 0.95f}, DepthTest, mLineThickness);
