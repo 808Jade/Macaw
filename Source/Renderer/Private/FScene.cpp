@@ -187,6 +187,23 @@ namespace Renderer {
             return;
         }
 
+        // 스플랫 맵과 레이어 텍스처는 에셋 관리자가 소유하며, 바인딩 전에 GPU 자원이 있어야 합니다. 실패하면 렌더러가 중립 기본 텍스처로 대신합니다.
+        if (Proxy.mSplat.has_value()) {
+            const Engine::FSplatSceneData& Splat{*Proxy.mSplat};
+            const auto Prepare{[this](const CoreUObject::TObjectRef<Asset::UTexture2D>& Texture) {
+                if (Texture != nullptr && !Texture->CreateResources(mDevice)) {
+                    Core::ErrorHandler::Report("Landscape", "Cannot create a splat texture resource", Core::ErrorHandler::EErrorLevel::Warning);
+                }
+            }};
+
+            Prepare(Splat.mSplatMap);
+
+            for (Index_t Layer{}; Layer < 4; ++Layer) {
+                Prepare(Splat.mLayerAlbedo[Layer]);
+                Prepare(Splat.mLayerNormal[Layer]);
+            }
+        }
+
         const auto Position{mIndices.find(Proxy.mId)};
 
         bool CasterChanged{IsShadowCaster(Proxy)};

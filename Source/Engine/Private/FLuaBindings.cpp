@@ -10,6 +10,7 @@
 #include "Engine/Component/UActorComponent.h"
 #include "Engine/Component/UBillboardTextComponent.h"
 #include "Engine/Component/UCameraComponent.h"
+#include "Engine/Component/UCapsuleComponent.h"
 #include "Engine/Component/UPrimitiveComponent.h"
 #include "Engine/Component/UProjectileMovementComponent.h"
 #include "Engine/Component/USimpleVehicleMovementComponent.h"
@@ -178,7 +179,9 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     RaycastHit["IsHit"] = sol::property([](const Engine::FWorldHit& Value) {
         return Value.mActor.Get() != nullptr;
     });
-    RaycastHit["Position"] = sol::readonly(&Engine::FWorldHit::mPosition);
+    RaycastHit["Position"] = sol::property([](const Engine::FWorldHit& Value) {
+        return Value.mPosition;
+    });
     RaycastHit["Distance"] = sol::property([](const Engine::FWorldHit& Value) {
         return Value.mDistance.GetBase();
     });
@@ -485,6 +488,16 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     Actor["GetActorLocation"] = [](const FActorRef& Ref) {
         return Ref.Resolve().GetActorLocation();
     };
+    Actor["EnableCapsuleController"] = [](const FActorRef& Ref) {
+        auto* Capsule{CoreUObject::Cast<Engine::UCapsuleComponent>(Ref.Resolve().GetRootComponent())};
+        return Capsule != nullptr && Capsule->EnableCharacterController();
+    };
+    Actor["MoveCapsuleController"] = [](const FActorRef& Ref, const FVector& Delta, float DeltaSeconds, sol::optional<bool> FollowGround) {
+        auto* Capsule{CoreUObject::Cast<Engine::UCapsuleComponent>(Ref.Resolve().GetRootComponent())};
+        Engine::FCapsuleMoveContacts Contacts{};
+        const bool Applied{Capsule != nullptr && Capsule->MoveCharacterController(Delta, Core::FTime::FromBase(DeltaSeconds), &Contacts, FollowGround.value_or(false))};
+        return std::tuple{Applied, Contacts.mHitBelow, Contacts.mHitAbove, Contacts.mWalkableFloor};
+    };
     Actor["SetActorLocation"] = [](const FActorRef& Ref, const FVector& NewLocation, sol::optional<bool> Sweep) {
         if (!NewLocation.IsFinite()) {
             throw sol::error{"Invalid actor location"};
@@ -515,7 +528,21 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
         }
         return sol::nullopt;
     };
-    Actor["GetComponentByName"] = [](const FActorRef& Ref, const Core::FString& Name) -> sol::optional<FLuaComponentRef> {
+    // 지형처럼 같은 클래스의 컴포넌트가 여러 개인 액터를 위해, 일치하는 컴포넌트를 소유 순서대로 모두 배열 테이블로 반환합니다.
+    Actor["GetComponentsByClass"] = [](const FActorRef& Ref, const Core::FString& ClassName) {
+        const auto* Class{CoreUObject::FReflectionRegistry::FindClass(ClassName)};
+        if (Class == nullptr || !Class->IsChildOf(Engine::UActorComponent::StaticClass())) {
+            throw sol::error{"Invalid component class: " + ClassName};
+        }
+        Core::TArray<FLuaComponentRef> Found{};
+        for (const auto& Component : Ref.Resolve().GetComponents()) {
+            if (Component->IsA(Class)) {
+                Found.push_back(FLuaComponentRef{Component.get()});
+            }
+        }
+        return sol::as_table(std::move(Found));
+    };
+    Actor["GetComponentByName"] =[](const FActorRef& Ref, const Core::FString& Name) -> sol::optional<FLuaComponentRef> {
         for (const auto& Component : Ref.Resolve().GetComponents()) {
             if (Component->GetName() == Name) {
                 return FLuaComponentRef{Component.get()};
@@ -571,6 +598,9 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     World["Raycast"] = [this](const FVector& Origin, const FVector& Direction, const sol::optional<FActorRef>& Ignored) {
         return mWorld.Raycast(Origin, Direction, Ignored ? &Ignored->Resolve() : nullptr);
     };
+    World["RaycastLandscape"] = [this](const FVector& Origin, const FVector& Direction, float MaxDistance, const sol::optional<FActorRef>& Ignored) {
+        return mWorld.RaycastLandscape(FRay{Origin, Direction}, Core::FLength::FromBase(MaxDistance), Ignored ? &Ignored->Resolve() : nullptr);
+    };
     World["SetActiveCamera"] = [this](const FActorRef& Ref) {
         auto* Camera{static_cast<Engine::UCameraComponent*>(FindComponent(Ref.Resolve(), Engine::UCameraComponent::StaticClass()))};
         return Camera != nullptr && mWorld.SetActiveCamera(Camera);
@@ -579,6 +609,9 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     Lua.new_enum<Core::EKey>("Key", {{"W", Core::EKey::W}, {"A", Core::EKey::A}, {"S", Core::EKey::S}, {"D", Core::EKey::D}, {"C", Core::EKey::C}, {"V", Core::EKey::V}, {"F", Core::EKey::F}, {"Q", Core::EKey::Q}, {"R", Core::EKey::R}, {"E", Core::EKey::E}, {"X", Core::EKey::X}, {"K", Core::EKey::K}, {"H", Core::EKey::H}, {"Z", Core::EKey::Z}, {"Space", Core::EKey::Space}, {"Backspace", Core::EKey::Backspace}, {"Delete", Core::EKey::Delete}, {"Shift", Core::EKey::Shift}, {"LeftShift", Core::EKey::LeftShift}, {"RightShift", Core::EKey::RightShift}, {"MouseLeft", Core::EKey::MouseLeft}, {"MouseRight", Core::EKey::MouseRight}});
 
     auto Input{Lua.create_named_table("Input")};
+    Input["SetMouseCursorVisible"] = [this](bool Visible) {
+        mWorld.SetMouseCursorVisible(Visible);
+    };
     Input["IsDown"] = [this](Core::EKey Key) {
         return mFrameInput.IsDown(Key, Core::EInputRoute::Game);
     };
@@ -588,5 +621,11 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     Input["GetMouseDelta"] = [this] {
         const auto Delta{mFrameInput.GetMouseDelta(Core::EInputRoute::Game)};
         return std::tuple{Delta.x, Delta.y};
+    };
+    Input["GetMouseClickRay"] = [this]() -> std::tuple<sol::optional<FVector>, sol::optional<FVector>> {
+        if (!mMouseClickRay) {
+            return {sol::nullopt, sol::nullopt};
+        }
+        return {mMouseClickRay->mOrigin, mMouseClickRay->mDirection};
     };
 }

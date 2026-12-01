@@ -17,6 +17,10 @@ struct FSurfaceMaterial {
     float3 mReflectionTint;
 };
 
+#if defined(MACAW_SPLAT)
+#include "SplatSurface.hlsli"
+#endif
+
 /**
  * @brief 재질과 텍스처로 픽셀 하나의 표면 색과 법선을 구합니다.
  * @param Input 래스터라이저가 보간한 정점 출력입니다.
@@ -69,6 +73,10 @@ FSurfaceMaterial ReadSurfaceMaterial(FPixelInput Input, bool IsFrontFace) {
         Surface.mReflectionTint = 0.0f;
     }
 #endif
+#endif
+
+#if defined(MACAW_SPLAT)
+    ApplySplatSurface(Input, IsFrontFace, Surface);
 #endif
 
     return Surface;

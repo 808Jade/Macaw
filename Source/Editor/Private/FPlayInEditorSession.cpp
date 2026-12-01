@@ -360,12 +360,17 @@ namespace Editor {
             }
         }
 
-        const bool Captured{Playing && (mPlayWindow != nullptr ? mPlayWindow->IsInputCaptured() : mViewport->IsPlayInputCaptured())};
+        const bool Captured{Playing && (mPlayWindow != nullptr ? mPlayWindow->IsInputCaptured(World->IsMouseCursorVisible()) : mViewport->IsPlayInputCaptured())};
 
         mInput->SetGameInputEnabled(Playing && (mPlayWindow != nullptr || AllowInput) && Captured);
 
         if (Playing) {
-            mGameClient.ProcessInput(*mInput, DeltaTime);
+            if (mPlayWindow != nullptr) {
+                const FVector2 Size{mPlayWindow->GetClientSize()};
+                mGameClient.ProcessInput(*mInput, DeltaTime, Size, {}, Size);
+            } else {
+                mViewport->ProcessPlayInput(mGameClient, *mInput, DeltaTime);
+            }
         }
     }
 

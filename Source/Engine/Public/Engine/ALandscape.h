@@ -13,7 +13,19 @@
 #include "Core/ReflectionMacros.h"
 #include "Core/Types.h"
 #include "Engine/AActor.h"
+#include "CoreUObject/TObjectRef.h"
+#include "Engine/ESplatDebugMode.h"
+#include "Engine/ESplatTilingSpace.h"
+#include "Engine/FSplatSceneData.h"
+
+#include <memory>
+
 #include "ALandscape.generated.h"
+
+namespace Asset {
+    class UMaterial;
+    class UTexture2D;
+}
 
 namespace Engine {
 
@@ -321,6 +333,214 @@ namespace Engine {
          */
         bool GetLOD0Mesh(Core::TArray<FVector>& OutVertices, Core::TArray<Uint32>& OutIndices);
 
+        /**
+         * @brief 스플랫 맵(네 레이어 가중치 RGBA) 텍스처의 콘텐츠 경로를 반환합니다.
+         * @return UTF-8 경로이며 지정하지 않았으면 비어 있습니다.
+         */
+        const Core::FString& GetSplatMapPath() const;
+
+        /**
+         * @brief 스플랫 맵(네 레이어 가중치 RGBA) 텍스처를 바꿉니다.
+         * @param Path 콘텐츠 폴더 기준의 이미지 경로입니다. 비우면 중립 기본 텍스처를 씁니다.
+         * @return 반영하면 true입니다. 파일을 읽을 수 없으면 false이며 기존 값을 유지합니다.
+         */
+        bool SetSplatMapPath(const Core::FString& Path);
+
+        /**
+         * @brief 레이어 0 Albedo 텍스처의 콘텐츠 경로를 반환합니다.
+         * @return UTF-8 경로이며 지정하지 않았으면 비어 있습니다.
+         */
+        const Core::FString& GetLayer0AlbedoPath() const;
+
+        /**
+         * @brief 레이어 0 Albedo 텍스처를 바꿉니다.
+         * @param Path 콘텐츠 폴더 기준의 이미지 경로입니다. 비우면 중립 기본 텍스처를 씁니다.
+         * @return 반영하면 true입니다. 파일을 읽을 수 없으면 false이며 기존 값을 유지합니다.
+         */
+        bool SetLayer0AlbedoPath(const Core::FString& Path);
+
+        /**
+         * @brief 레이어 1 Albedo 텍스처의 콘텐츠 경로를 반환합니다.
+         * @return UTF-8 경로이며 지정하지 않았으면 비어 있습니다.
+         */
+        const Core::FString& GetLayer1AlbedoPath() const;
+
+        /**
+         * @brief 레이어 1 Albedo 텍스처를 바꿉니다.
+         * @param Path 콘텐츠 폴더 기준의 이미지 경로입니다. 비우면 중립 기본 텍스처를 씁니다.
+         * @return 반영하면 true입니다. 파일을 읽을 수 없으면 false이며 기존 값을 유지합니다.
+         */
+        bool SetLayer1AlbedoPath(const Core::FString& Path);
+
+        /**
+         * @brief 레이어 2 Albedo 텍스처의 콘텐츠 경로를 반환합니다.
+         * @return UTF-8 경로이며 지정하지 않았으면 비어 있습니다.
+         */
+        const Core::FString& GetLayer2AlbedoPath() const;
+
+        /**
+         * @brief 레이어 2 Albedo 텍스처를 바꿉니다.
+         * @param Path 콘텐츠 폴더 기준의 이미지 경로입니다. 비우면 중립 기본 텍스처를 씁니다.
+         * @return 반영하면 true입니다. 파일을 읽을 수 없으면 false이며 기존 값을 유지합니다.
+         */
+        bool SetLayer2AlbedoPath(const Core::FString& Path);
+
+        /**
+         * @brief 레이어 3 Albedo 텍스처의 콘텐츠 경로를 반환합니다.
+         * @return UTF-8 경로이며 지정하지 않았으면 비어 있습니다.
+         */
+        const Core::FString& GetLayer3AlbedoPath() const;
+
+        /**
+         * @brief 레이어 3 Albedo 텍스처를 바꿉니다.
+         * @param Path 콘텐츠 폴더 기준의 이미지 경로입니다. 비우면 중립 기본 텍스처를 씁니다.
+         * @return 반영하면 true입니다. 파일을 읽을 수 없으면 false이며 기존 값을 유지합니다.
+         */
+        bool SetLayer3AlbedoPath(const Core::FString& Path);
+
+        /**
+         * @brief 레이어 0 노멀 텍스처의 콘텐츠 경로를 반환합니다.
+         * @return UTF-8 경로이며 지정하지 않았으면 비어 있습니다.
+         */
+        const Core::FString& GetLayer0NormalPath() const;
+
+        /**
+         * @brief 레이어 0 노멀 텍스처를 바꿉니다.
+         * @param Path 콘텐츠 폴더 기준의 이미지 경로입니다. 비우면 중립 기본 텍스처를 씁니다.
+         * @return 반영하면 true입니다. 파일을 읽을 수 없으면 false이며 기존 값을 유지합니다.
+         */
+        bool SetLayer0NormalPath(const Core::FString& Path);
+
+        /**
+         * @brief 레이어 1 노멀 텍스처의 콘텐츠 경로를 반환합니다.
+         * @return UTF-8 경로이며 지정하지 않았으면 비어 있습니다.
+         */
+        const Core::FString& GetLayer1NormalPath() const;
+
+        /**
+         * @brief 레이어 1 노멀 텍스처를 바꿉니다.
+         * @param Path 콘텐츠 폴더 기준의 이미지 경로입니다. 비우면 중립 기본 텍스처를 씁니다.
+         * @return 반영하면 true입니다. 파일을 읽을 수 없으면 false이며 기존 값을 유지합니다.
+         */
+        bool SetLayer1NormalPath(const Core::FString& Path);
+
+        /**
+         * @brief 레이어 2 노멀 텍스처의 콘텐츠 경로를 반환합니다.
+         * @return UTF-8 경로이며 지정하지 않았으면 비어 있습니다.
+         */
+        const Core::FString& GetLayer2NormalPath() const;
+
+        /**
+         * @brief 레이어 2 노멀 텍스처를 바꿉니다.
+         * @param Path 콘텐츠 폴더 기준의 이미지 경로입니다. 비우면 중립 기본 텍스처를 씁니다.
+         * @return 반영하면 true입니다. 파일을 읽을 수 없으면 false이며 기존 값을 유지합니다.
+         */
+        bool SetLayer2NormalPath(const Core::FString& Path);
+
+        /**
+         * @brief 레이어 3 노멀 텍스처의 콘텐츠 경로를 반환합니다.
+         * @return UTF-8 경로이며 지정하지 않았으면 비어 있습니다.
+         */
+        const Core::FString& GetLayer3NormalPath() const;
+
+        /**
+         * @brief 레이어 3 노멀 텍스처를 바꿉니다.
+         * @param Path 콘텐츠 폴더 기준의 이미지 경로입니다. 비우면 중립 기본 텍스처를 씁니다.
+         * @return 반영하면 true입니다. 파일을 읽을 수 없으면 false이며 기존 값을 유지합니다.
+         */
+        bool SetLayer3NormalPath(const Core::FString& Path);
+
+        /**
+         * @brief 레이어 0 반복 길이를 반환합니다.
+         */
+        Core::FLength GetTileLength0() const;
+
+        /**
+         * @brief 레이어 0 반복 길이를 바꿉니다.
+         */
+        bool SetTileLength0(Core::FLength Length);
+
+        /**
+         * @brief 레이어 1 반복 길이를 반환합니다.
+         */
+        Core::FLength GetTileLength1() const;
+
+        /**
+         * @brief 레이어 1 반복 길이를 바꿉니다.
+         */
+        bool SetTileLength1(Core::FLength Length);
+
+        /**
+         * @brief 레이어 2 반복 길이를 반환합니다.
+         */
+        Core::FLength GetTileLength2() const;
+
+        /**
+         * @brief 레이어 2 반복 길이를 바꿉니다.
+         */
+        bool SetTileLength2(Core::FLength Length);
+
+        /**
+         * @brief 레이어 3 반복 길이를 반환합니다.
+         */
+        Core::FLength GetTileLength3() const;
+
+        /**
+         * @brief 레이어 3 반복 길이를 바꿉니다.
+         */
+        bool SetTileLength3(Core::FLength Length);
+
+        /**
+         * @brief 레이어 타일링 UV를 구하는 좌표 공간을 반환합니다.
+         */
+        Engine::ESplatTilingSpace GetTilingSpace() const;
+
+        /**
+         * @brief 레이어 타일링 UV를 구하는 좌표 공간을 바꿉니다.
+         * @return 값이 유효하면 true입니다.
+         */
+        bool SetTilingSpace(Engine::ESplatTilingSpace Space);
+
+        /**
+         * @brief 스플랫 디버그 표시 방식을 반환합니다.
+         */
+        Engine::ESplatDebugMode GetSplatDebugMode() const;
+
+        /**
+         * @brief 스플랫 디버그 표시 방식을 바꿉니다.
+         * @return 값이 유효하면 true입니다.
+         */
+        bool SetSplatDebugMode(Engine::ESplatDebugMode Mode);
+
+        /**
+         * @brief 레이어 텍스처 한 번 반복의 길이(m)를 반환합니다.
+         * @param Layer 레이어 번호 0~3입니다.
+         * @return 반복 길이이며 범위 밖 번호이면 0입니다.
+         */
+        Core::FLength GetTileLength(Index_t Layer) const;
+
+        /**
+         * @brief 레이어 텍스처 한 번 반복의 길이(m)를 바꿉니다.
+         * @param Layer 레이어 번호 0~3입니다.
+         * @param Length 0보다 큰 길이입니다.
+         * @return 값이 유효해 반영하면 true입니다.
+         */
+        bool SetTileLength(Index_t Layer, Core::FLength Length);
+
+        /**
+         * @brief LandscapeComponent 프록시에 넣을 스플랫 텍스처와 상수를 만듭니다.
+         * @details 스플랫 맵은 메시 UV(하이트맵 전체 기준)로 샘플링하므로, 지형 크기는 컴포넌트 경계 상자가 아니라
+         *          하이트맵 전체 범위((폭 - 1) × CellSize, (높이 - 1) × CellSize)입니다. 그래서 Local 타일링이 컴포넌트 경계에서 이어집니다.
+         *          아직 읽지 않은 스플랫 텍스처는 에셋 관리자가 있으면 이때 읽습니다.
+         * @return 스플랫 프록시 데이터입니다. 하이트맵이 없으면 지형 크기는 기본값입니다.
+         */
+        Engine::FSplatSceneData GetSplatSceneData();
+
+        /**
+         * @brief 머티리얼이 없을 때 쓰는 SplatBasic 머티리얼을 처음 필요할 때 만들어 반환합니다.
+         */
+        Asset::UMaterial* GetFallbackMaterial() const;
+
     private:
         /**
          * @brief 높이·법선 질의에 쓸 쿼드와 쿼드 안의 보간 비율을 구합니다.
@@ -363,6 +583,24 @@ namespace Engine {
          * @brief 월드에 등록된 지형 컴포넌트의 메시를 모두 다시 만듭니다.
          */
         void RebuildComponents();
+
+        /**
+         * @brief 텍스처 슬롯 하나의 경로를 검증해 바꾸고 텍스처를 다시 해석합니다.
+         * @param Slot 0 스플랫 맵, 1~4 레이어 Albedo, 5~8 레이어 노멀입니다.
+         * @param Path 콘텐츠 폴더 기준 경로이며 비우면 기본 텍스처입니다.
+         * @return 반영하면 true입니다. 에셋 관리자가 있는데 파일을 읽을 수 없으면 false입니다.
+         */
+        bool SetTexturePathAt(Index_t Slot, const Core::FString& Path);
+
+        /**
+         * @brief 저장된 경로로 스플랫 텍스처 아홉 장을 에셋 관리자에서 다시 읽습니다.
+         */
+        void ResolveSplatTextures();
+
+        /**
+         * @brief 슬롯 번호에 해당하는 경로 멤버를 반환합니다.
+         */
+        Core::FString& PathSlot(Index_t Slot);
 
     private:
         /**
@@ -456,6 +694,96 @@ namespace Engine {
         bool mStitchEdges{true};
 
         /**
+         * @brief 스플랫 맵(네 레이어 가중치 RGBA) 텍스처의 콘텐츠 경로입니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "SplatMap", Meta = (AssetType = "Texture", EmptyLabel = "Default"), Getter = GetSplatMapPath, Setter = SetSplatMapPath)
+        Core::FString mSplatMapPath{};
+
+        /**
+         * @brief 레이어 0 Albedo 텍스처의 콘텐츠 경로입니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer0Albedo", Meta = (AssetType = "Texture", EmptyLabel = "Default"), Getter = GetLayer0AlbedoPath, Setter = SetLayer0AlbedoPath)
+        Core::FString mLayer0AlbedoPath{};
+
+        /**
+         * @brief 레이어 1 Albedo 텍스처의 콘텐츠 경로입니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer1Albedo", Meta = (AssetType = "Texture", EmptyLabel = "Default"), Getter = GetLayer1AlbedoPath, Setter = SetLayer1AlbedoPath)
+        Core::FString mLayer1AlbedoPath{};
+
+        /**
+         * @brief 레이어 2 Albedo 텍스처의 콘텐츠 경로입니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer2Albedo", Meta = (AssetType = "Texture", EmptyLabel = "Default"), Getter = GetLayer2AlbedoPath, Setter = SetLayer2AlbedoPath)
+        Core::FString mLayer2AlbedoPath{};
+
+        /**
+         * @brief 레이어 3 Albedo 텍스처의 콘텐츠 경로입니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer3Albedo", Meta = (AssetType = "Texture", EmptyLabel = "Default"), Getter = GetLayer3AlbedoPath, Setter = SetLayer3AlbedoPath)
+        Core::FString mLayer3AlbedoPath{};
+
+        /**
+         * @brief 레이어 0 노멀 텍스처의 콘텐츠 경로입니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer0Normal", Meta = (AssetType = "Texture", EmptyLabel = "Default"), Getter = GetLayer0NormalPath, Setter = SetLayer0NormalPath)
+        Core::FString mLayer0NormalPath{};
+
+        /**
+         * @brief 레이어 1 노멀 텍스처의 콘텐츠 경로입니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer1Normal", Meta = (AssetType = "Texture", EmptyLabel = "Default"), Getter = GetLayer1NormalPath, Setter = SetLayer1NormalPath)
+        Core::FString mLayer1NormalPath{};
+
+        /**
+         * @brief 레이어 2 노멀 텍스처의 콘텐츠 경로입니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer2Normal", Meta = (AssetType = "Texture", EmptyLabel = "Default"), Getter = GetLayer2NormalPath, Setter = SetLayer2NormalPath)
+        Core::FString mLayer2NormalPath{};
+
+        /**
+         * @brief 레이어 3 노멀 텍스처의 콘텐츠 경로입니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer3Normal", Meta = (AssetType = "Texture", EmptyLabel = "Default"), Getter = GetLayer3NormalPath, Setter = SetLayer3NormalPath)
+        Core::FString mLayer3NormalPath{};
+
+        /**
+         * @brief 레이어 0 텍스처 한 번 반복의 길이입니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer0TileLength", Getter = GetTileLength0, Setter = SetTileLength0)
+        Core::FLength mTileLength0{};
+
+        /**
+         * @brief 레이어 1 텍스처 한 번 반복의 길이입니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer1TileLength", Getter = GetTileLength1, Setter = SetTileLength1)
+        Core::FLength mTileLength1{};
+
+        /**
+         * @brief 레이어 2 텍스처 한 번 반복의 길이입니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer2TileLength", Getter = GetTileLength2, Setter = SetTileLength2)
+        Core::FLength mTileLength2{};
+
+        /**
+         * @brief 레이어 3 텍스처 한 번 반복의 길이입니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer3TileLength", Getter = GetTileLength3, Setter = SetTileLength3)
+        Core::FLength mTileLength3{};
+
+        /**
+         * @brief 레이어 타일링 UV를 구하는 좌표 공간입니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Getter = GetTilingSpace, Setter = SetTilingSpace)
+        Engine::ESplatTilingSpace mTilingSpace{Engine::ESplatTilingSpace::Local};
+
+        /**
+         * @brief 최종 색 대신 보여 줄 스플랫 중간 값입니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Getter = GetSplatDebugMode, Setter = SetSplatDebugMode)
+        Engine::ESplatDebugMode mSplatDebugMode{Engine::ESplatDebugMode::None};
+
+        /**
          * @brief 마지막으로 읽은 하이트맵입니다.
          */
         Asset::FHeightmap mHeightmap{};
@@ -469,6 +797,21 @@ namespace Engine {
          * @brief mLoadedHeightmapPath를 읽는 데 성공했는지 나타냅니다.
          */
         bool mHeightmapLoaded{};
+
+        /**
+         * @brief 슬롯별로 해석한 텍스처의 비소유 주소입니다. 소유는 에셋 관리자 캐시입니다.
+         */
+        Core::TStaticArray<CoreUObject::TObjectRef<Asset::UTexture2D>, 9> mTextures{};
+
+        /**
+         * @brief 머티리얼이 없을 때 쓰는 SplatBasic 머티리얼이며 처음 필요할 때 만듭니다.
+         */
+        mutable std::unique_ptr<Asset::UMaterial> mFallbackMaterial{};
+
+        /**
+         * @brief 에셋 관리자가 있을 때 저장된 경로로 스플랫 텍스처를 한 번 읽었는지 나타냅니다.
+         */
+        bool mSplatTexturesResolved{};
     };
 
 }

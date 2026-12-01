@@ -8,6 +8,8 @@
 #include "Asset/FAssetManager.h"
 #include "Asset/FLandscapeMeshBuilder.h"
 #include "Asset/LandscapeDataAccess.h"
+#include "Asset/UMaterial.h"
+#include "Asset/UTexture2D.h"
 #include "Core/Base/ErrorHandler.h"
 #include "Core/FilePath.h"
 #include "Core/Literals/UnitLiterals.h"
@@ -16,10 +18,12 @@
 #include "Engine/Component/ULandscapeComponent.h"
 #include "Engine/Component/USceneComponent.h"
 #include "Engine/UWorld.h"
+#include "RenderCore/Shader/UShader.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <filesystem>
 #include <string>
 #include <utility>
 
@@ -27,13 +31,42 @@ namespace Engine {
 
     using namespace Core::Literals;
 
+    namespace {
+
+        /**
+         * @brief 슬롯 종류에 맞는 색 공간으로 텍스처를 읽습니다. 스플랫 맵과 노멀은 선형, Albedo는 sRGB입니다.
+         */
+        Asset::UTexture2D* LoadSlotTexture(Asset::FAssetManager* Assets, Index_t Slot, const Core::FString& Path) {
+            if (Assets == nullptr || Path.empty()) {
+                return nullptr;
+            }
+
+            Core::FString Error{};
+            const std::filesystem::path AssetPath{Core::FilePath::FromUtf8(Path)};
+            const bool Albedo{Slot >= 1 && Slot <= 4};
+            Asset::UTexture2D* Texture{Albedo ? Assets->LoadTexture(AssetPath, Error) : Assets->LoadLinearTexture(AssetPath, Error)};
+
+            if (Texture == nullptr) {
+                Core::ErrorHandler::Report("Landscape", "Cannot load splat texture '" + Path + "': " + Error, Core::ErrorHandler::EErrorLevel::Warning);
+            }
+
+            return Texture;
+        }
+
+    }
+
     /**
      * @brief 간격 1m, 최대 높이 512m(언리얼 기본 스케일 Z 100과 같은 범위), 64쿼드 섹션, 컴포넌트당 1×1 섹션, 컴포넌트 1개이고 하이트맵이 없는 지형 액터를 구성합니다.
+     * @details 스플랫 레이어 텍스처의 반복 길이는 4m로 시작합니다.
      */
     Engine::ALandscape::ALandscape()
         : mSubsectionSizeQuads{Asset::LandscapeDataAccess::DefaultSubsectionSizeQuads},
           mCellSize{1_m},
-          mMaxHeight{512_m} {
+          mMaxHeight{512_m},
+          mTileLength0{4_m},
+          mTileLength1{4_m},
+          mTileLength2{4_m},
+          mTileLength3{4_m} {
     }
 
     /**
@@ -488,6 +521,15 @@ namespace Engine {
 
             if (!mHeightmapLoaded) {
                 Core::ErrorHandler::Report("Landscape", "Cannot load the heightmap '" + mHeightmapPath + "': " + Error, Core::ErrorHandler::EErrorLevel::Warning);
+            } else {
+                // 거부하지 않고 읽되, 품질이 낮을 수 있는 입력은 경고합니다. LandscapeComponent마다 반복하지 않도록 하이트맵을 읽을 때 한 번만 남깁니다.
+                if (Heightmap.GetSourceBitDepth() < 16) {
+                    Core::ErrorHandler::Report("Landscape", "The heightmap '" + mHeightmapPath + "' is 8-bit; 16-bit is preferred. The terrain will show steps of MaxHeight / 255", Core::ErrorHandler::EErrorLevel::Warning);
+                }
+
+                if (Heightmap.GetSourceChannels() != 1) {
+                    Core::ErrorHandler::Report("Landscape", "The heightmap '" + mHeightmapPath + "' is not single-channel grayscale; it was converted to luminance", Core::ErrorHandler::EErrorLevel::Warning);
+                }
             }
 
             mHeightmap = std::move(Heightmap);
@@ -699,6 +741,364 @@ namespace Engine {
 
         // LandscapeComponent는 루트와 같은 월드 변환을 따라가며, 정점에는 SectionBase 오프셋까지 들어 있습니다.
         return Root != nullptr ? Root->GetTransform() : FTransform{};
+    }
+
+    /**
+     * @brief 스플랫 맵(네 레이어 가중치 RGBA) 텍스처 경로를 반환합니다.
+     */
+    const Core::FString& Engine::ALandscape::GetSplatMapPath() const {
+        return mSplatMapPath;
+    }
+
+    /**
+     * @brief 스플랫 맵(네 레이어 가중치 RGBA) 텍스처를 바꾸고 렌더 상태를 갱신합니다.
+     */
+    bool Engine::ALandscape::SetSplatMapPath(const Core::FString& Path) {
+        return SetTexturePathAt(0, Path);
+    }
+
+    /**
+     * @brief 레이어 0 Albedo 텍스처 경로를 반환합니다.
+     */
+    const Core::FString& Engine::ALandscape::GetLayer0AlbedoPath() const {
+        return mLayer0AlbedoPath;
+    }
+
+    /**
+     * @brief 레이어 0 Albedo 텍스처를 바꾸고 렌더 상태를 갱신합니다.
+     */
+    bool Engine::ALandscape::SetLayer0AlbedoPath(const Core::FString& Path) {
+        return SetTexturePathAt(1, Path);
+    }
+
+    /**
+     * @brief 레이어 1 Albedo 텍스처 경로를 반환합니다.
+     */
+    const Core::FString& Engine::ALandscape::GetLayer1AlbedoPath() const {
+        return mLayer1AlbedoPath;
+    }
+
+    /**
+     * @brief 레이어 1 Albedo 텍스처를 바꾸고 렌더 상태를 갱신합니다.
+     */
+    bool Engine::ALandscape::SetLayer1AlbedoPath(const Core::FString& Path) {
+        return SetTexturePathAt(2, Path);
+    }
+
+    /**
+     * @brief 레이어 2 Albedo 텍스처 경로를 반환합니다.
+     */
+    const Core::FString& Engine::ALandscape::GetLayer2AlbedoPath() const {
+        return mLayer2AlbedoPath;
+    }
+
+    /**
+     * @brief 레이어 2 Albedo 텍스처를 바꾸고 렌더 상태를 갱신합니다.
+     */
+    bool Engine::ALandscape::SetLayer2AlbedoPath(const Core::FString& Path) {
+        return SetTexturePathAt(3, Path);
+    }
+
+    /**
+     * @brief 레이어 3 Albedo 텍스처 경로를 반환합니다.
+     */
+    const Core::FString& Engine::ALandscape::GetLayer3AlbedoPath() const {
+        return mLayer3AlbedoPath;
+    }
+
+    /**
+     * @brief 레이어 3 Albedo 텍스처를 바꾸고 렌더 상태를 갱신합니다.
+     */
+    bool Engine::ALandscape::SetLayer3AlbedoPath(const Core::FString& Path) {
+        return SetTexturePathAt(4, Path);
+    }
+
+    /**
+     * @brief 레이어 0 노멀 텍스처 경로를 반환합니다.
+     */
+    const Core::FString& Engine::ALandscape::GetLayer0NormalPath() const {
+        return mLayer0NormalPath;
+    }
+
+    /**
+     * @brief 레이어 0 노멀 텍스처를 바꾸고 렌더 상태를 갱신합니다.
+     */
+    bool Engine::ALandscape::SetLayer0NormalPath(const Core::FString& Path) {
+        return SetTexturePathAt(5, Path);
+    }
+
+    /**
+     * @brief 레이어 1 노멀 텍스처 경로를 반환합니다.
+     */
+    const Core::FString& Engine::ALandscape::GetLayer1NormalPath() const {
+        return mLayer1NormalPath;
+    }
+
+    /**
+     * @brief 레이어 1 노멀 텍스처를 바꾸고 렌더 상태를 갱신합니다.
+     */
+    bool Engine::ALandscape::SetLayer1NormalPath(const Core::FString& Path) {
+        return SetTexturePathAt(6, Path);
+    }
+
+    /**
+     * @brief 레이어 2 노멀 텍스처 경로를 반환합니다.
+     */
+    const Core::FString& Engine::ALandscape::GetLayer2NormalPath() const {
+        return mLayer2NormalPath;
+    }
+
+    /**
+     * @brief 레이어 2 노멀 텍스처를 바꾸고 렌더 상태를 갱신합니다.
+     */
+    bool Engine::ALandscape::SetLayer2NormalPath(const Core::FString& Path) {
+        return SetTexturePathAt(7, Path);
+    }
+
+    /**
+     * @brief 레이어 3 노멀 텍스처 경로를 반환합니다.
+     */
+    const Core::FString& Engine::ALandscape::GetLayer3NormalPath() const {
+        return mLayer3NormalPath;
+    }
+
+    /**
+     * @brief 레이어 3 노멀 텍스처를 바꾸고 렌더 상태를 갱신합니다.
+     */
+    bool Engine::ALandscape::SetLayer3NormalPath(const Core::FString& Path) {
+        return SetTexturePathAt(8, Path);
+    }
+
+    /**
+     * @brief 슬롯 번호에 해당하는 경로 멤버를 반환합니다.
+     */
+    Core::FString& Engine::ALandscape::PathSlot(Index_t Slot) {
+        const Core::TStaticArray<Core::FString*, 9> Slots{&mSplatMapPath, &mLayer0AlbedoPath, &mLayer1AlbedoPath, &mLayer2AlbedoPath, &mLayer3AlbedoPath, &mLayer0NormalPath, &mLayer1NormalPath, &mLayer2NormalPath, &mLayer3NormalPath};
+
+        return *Slots[Slot];
+    }
+
+    /**
+     * @brief 텍스처 슬롯 하나의 경로를 검증해 바꾸고 텍스처를 다시 해석합니다.
+     */
+    bool Engine::ALandscape::SetTexturePathAt(Index_t Slot, const Core::FString& Path) {
+        if (Slot >= mTextures.size() || Path.find('\0') != Core::FString::npos) {
+            return false;
+        }
+
+        const std::filesystem::path AssetPath{Core::FilePath::FromUtf8(Path).lexically_normal()};
+
+        if (!Path.empty() && (Core::FilePath::GetContentMount(AssetPath) == Core::FilePath::EContentMount::Invalid || AssetPath.begin() == AssetPath.end() || *AssetPath.begin() == L".." || !AssetPath.has_filename() || AssetPath == L".")) {
+            return false;
+        }
+
+        const Core::FString Normalized{Path.empty() ? Path : Core::FilePath::ToGenericUtf8(AssetPath)};
+        Asset::FAssetManager* Assets{GetWorld() != nullptr ? GetWorld()->GetAssets() : nullptr};
+        Asset::UTexture2D* Texture{LoadSlotTexture(Assets, Slot, Normalized)};
+
+        // 역직렬화처럼 에셋 관리자가 아직 없으면 경로만 저장하고, 등록할 때 ResolveSplatTextures가 읽습니다.
+        if (!Normalized.empty() && Assets != nullptr && Texture == nullptr) {
+            return false;
+        }
+
+        PathSlot(Slot) = Normalized;
+        mTextures[Slot] = Texture;
+        MarkComponentsRenderStateDirty();
+
+        return true;
+    }
+
+    /**
+     * @brief 저장된 경로로 스플랫 텍스처 아홉 장을 에셋 관리자에서 다시 읽습니다.
+     */
+    void Engine::ALandscape::ResolveSplatTextures() {
+        Asset::FAssetManager* Assets{GetWorld() != nullptr ? GetWorld()->GetAssets() : nullptr};
+
+        // 장면을 불러오는 중처럼 에셋 관리자가 아직 없으면 읽지 않고, 다음 요청에서 다시 시도합니다.
+        if (Assets == nullptr) {
+            return;
+        }
+
+        for (Index_t Slot{}; Slot < mTextures.size(); ++Slot) {
+            mTextures[Slot] = LoadSlotTexture(Assets, Slot, PathSlot(Slot));
+        }
+
+        mSplatTexturesResolved = true;
+    }
+
+    /**
+     * @brief 레이어 반복 길이(m)를 반환합니다.
+     */
+    Core::FLength Engine::ALandscape::GetTileLength(Index_t Layer) const {
+        const Core::TStaticArray<Core::FLength, 4> Lengths{mTileLength0, mTileLength1, mTileLength2, mTileLength3};
+
+        return Layer < Lengths.size() ? Lengths[Layer] : 0_m;
+    }
+
+    /**
+     * @brief 레이어 반복 길이(m)를 바꿉니다.
+     */
+    bool Engine::ALandscape::SetTileLength(Index_t Layer, Core::FLength Length) {
+        if (Layer >= 4 || !Length.IsFinite() || Length <= 0_m) {
+            return false;
+        }
+
+        Core::FLength& Target{Layer == 0 ? mTileLength0 : Layer == 1 ? mTileLength1 : Layer == 2 ? mTileLength2 : mTileLength3};
+
+        if (Target != Length) {
+            Target = Length;
+            MarkComponentsRenderStateDirty();
+        }
+
+        return true;
+    }
+
+    /**
+     * @brief 레이어 0 반복 길이를 반환합니다.
+     */
+    Core::FLength Engine::ALandscape::GetTileLength0() const {
+        return mTileLength0;
+    }
+
+    /**
+     * @brief 레이어 0 반복 길이를 바꿉니다.
+     */
+    bool Engine::ALandscape::SetTileLength0(Core::FLength Length) {
+        return SetTileLength(0, Length);
+    }
+
+    /**
+     * @brief 레이어 1 반복 길이를 반환합니다.
+     */
+    Core::FLength Engine::ALandscape::GetTileLength1() const {
+        return mTileLength1;
+    }
+
+    /**
+     * @brief 레이어 1 반복 길이를 바꿉니다.
+     */
+    bool Engine::ALandscape::SetTileLength1(Core::FLength Length) {
+        return SetTileLength(1, Length);
+    }
+
+    /**
+     * @brief 레이어 2 반복 길이를 반환합니다.
+     */
+    Core::FLength Engine::ALandscape::GetTileLength2() const {
+        return mTileLength2;
+    }
+
+    /**
+     * @brief 레이어 2 반복 길이를 바꿉니다.
+     */
+    bool Engine::ALandscape::SetTileLength2(Core::FLength Length) {
+        return SetTileLength(2, Length);
+    }
+
+    /**
+     * @brief 레이어 3 반복 길이를 반환합니다.
+     */
+    Core::FLength Engine::ALandscape::GetTileLength3() const {
+        return mTileLength3;
+    }
+
+    /**
+     * @brief 레이어 3 반복 길이를 바꿉니다.
+     */
+    bool Engine::ALandscape::SetTileLength3(Core::FLength Length) {
+        return SetTileLength(3, Length);
+    }
+
+    /**
+     * @brief 레이어 타일링 UV를 구하는 좌표 공간을 반환합니다.
+     */
+    Engine::ESplatTilingSpace Engine::ALandscape::GetTilingSpace() const {
+        return mTilingSpace;
+    }
+
+    /**
+     * @brief 레이어 타일링 UV를 구하는 좌표 공간을 바꿉니다.
+     */
+    bool Engine::ALandscape::SetTilingSpace(Engine::ESplatTilingSpace Space) {
+        if (Space >= Engine::ESplatTilingSpace::Count) {
+            return false;
+        }
+
+        if (mTilingSpace != Space) {
+            mTilingSpace = Space;
+            MarkComponentsRenderStateDirty();
+        }
+
+        return true;
+    }
+
+    /**
+     * @brief 스플랫 디버그 표시 방식을 반환합니다.
+     */
+    Engine::ESplatDebugMode Engine::ALandscape::GetSplatDebugMode() const {
+        return mSplatDebugMode;
+    }
+
+    /**
+     * @brief 스플랫 디버그 표시 방식을 바꿉니다.
+     */
+    bool Engine::ALandscape::SetSplatDebugMode(Engine::ESplatDebugMode Mode) {
+        if (Mode >= Engine::ESplatDebugMode::Count) {
+            return false;
+        }
+
+        if (mSplatDebugMode != Mode) {
+            mSplatDebugMode = Mode;
+            MarkComponentsRenderStateDirty();
+        }
+
+        return true;
+    }
+
+    /**
+     * @brief 머티리얼이 없을 때 쓰는 SplatBasic 머티리얼을 처음 필요할 때 만들어 반환합니다.
+     */
+    Asset::UMaterial* Engine::ALandscape::GetFallbackMaterial() const {
+        if (mFallbackMaterial == nullptr) {
+            auto Material{CoreUObject::NewObject<Asset::UMaterial>()};
+            Material->SetName("SplatBasicFallback");
+            Material->SetShader(RenderCore::UShader::GetSplatBasic());
+            mFallbackMaterial = std::move(Material);
+        }
+
+        return mFallbackMaterial.get();
+    }
+
+    /**
+     * @brief LandscapeComponent 프록시에 넣을 스플랫 텍스처와 상수를 만듭니다.
+     */
+    Engine::FSplatSceneData Engine::ALandscape::GetSplatSceneData() {
+        // 프록시를 만드는 중에 불리므로 렌더 상태를 다시 표시하지 않고 텍스처만 읽습니다.
+        if (!mSplatTexturesResolved) {
+            ResolveSplatTextures();
+        }
+
+        Engine::FSplatSceneData Data{};
+        Data.mSplatMap = mTextures[0];
+
+        for (Index_t Layer{}; Layer < 4; ++Layer) {
+            Data.mLayerAlbedo[Layer] = mTextures[1 + Layer];
+            Data.mLayerNormal[Layer] = mTextures[5 + Layer];
+        }
+
+        Data.mTileLengths = {mTileLength0.GetBase(), mTileLength1.GetBase(), mTileLength2.GetBase(), mTileLength3.GetBase()};
+
+        // 메시 UV가 하이트맵 전체를 0~1로 덮으므로, 지형 크기도 컴포넌트 경계 상자가 아니라 하이트맵 전체 범위입니다.
+        if (const Asset::FHeightmap* Heightmap{GetHeightmap()}; Heightmap != nullptr) {
+            const float Spacing{mCellSize.GetBase()};
+
+            Data.mTerrainSize = {Spacing * static_cast<float>(std::max<Uint32>(Heightmap->GetWidth(), 2) - 1), Spacing * static_cast<float>(std::max<Uint32>(Heightmap->GetHeight(), 2) - 1)};
+        }
+
+        Data.mTilingSpace = mTilingSpace;
+        Data.mDebugMode = mSplatDebugMode;
+
+        return Data;
     }
 
 }

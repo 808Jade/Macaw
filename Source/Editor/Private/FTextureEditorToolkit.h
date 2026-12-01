@@ -55,7 +55,43 @@ namespace Editor {
          */
         void DrawPreview();
 
+        /**
+         * @brief 현재 채널 보기에 맞는 표시용 이미지를 CPU 픽셀로 만들어 둡니다. 보기가 바뀌었을 때만 다시 만듭니다.
+         * @return 표시용 이미지가 준비되면 true이며, 픽셀을 읽을 수 없는 형식이면 false입니다.
+         */
+        bool PrepareChannelTexture();
+
     private:
+        /**
+         * @brief 텍스처를 어느 채널로 볼지 나타냅니다.
+         */
+        enum class EChannelView : int {
+            /**
+             * @brief 알파를 포함한 원본 그대로이며 알파가 0인 픽셀은 투명하게 보입니다.
+             */
+            RGBA,
+            /**
+             * @brief 알파를 무시하고 RGB만 보여 줍니다.
+             */
+            RGB,
+            /**
+             * @brief R 채널만 흑백으로 보여 줍니다.
+             */
+            R,
+            /**
+             * @brief G 채널만 흑백으로 보여 줍니다.
+             */
+            G,
+            /**
+             * @brief B 채널만 흑백으로 보여 줍니다.
+             */
+            B,
+            /**
+             * @brief A 채널만 흑백으로 보여 줍니다.
+             */
+            A
+        };
+
         /**
          * @brief 편집 대상과 공유 서비스에 접근하는 에디터 컨텍스트의 비소유 주소입니다.
          */
@@ -70,6 +106,21 @@ namespace Editor {
          * @brief 텍스처 이미지의 확대·이동·표시를 담당하는 뷰어입니다.
          */
         std::unique_ptr<Viewer::FAssetViewer> mTextureViewer{};
+
+        /**
+         * @brief 선택한 채널 보기입니다.
+         */
+        EChannelView mChannelView{EChannelView::RGBA};
+
+        /**
+         * @brief mChannelTexture를 만들 때 쓴 채널 보기이며 아직 만들지 않았으면 RGBA입니다.
+         */
+        EChannelView mBuiltChannelView{EChannelView::RGBA};
+
+        /**
+         * @brief 채널 보기용으로 저장된 픽셀 값을 그대로 담은 RGBA8 표시 이미지입니다.
+         */
+        std::unique_ptr<Asset::UTexture2D> mChannelTexture{};
     };
 
 }

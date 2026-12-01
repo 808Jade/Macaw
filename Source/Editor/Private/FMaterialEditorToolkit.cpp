@@ -308,7 +308,7 @@ void FMaterialEditorToolkit::DrawDetails() {
     const RenderCore::UShader* Shader{mEditingMaterial->GetShader().Get()};
 
     if (ImGui::BeginCombo("Builtin Shader", Shader != nullptr ? Shader->GetName().c_str() : "Missing")) {
-        for (RenderCore::UShader* Builtin : {RenderCore::UShader::GetDefault(), RenderCore::UShader::GetUnlit()}) {
+        for (RenderCore::UShader* Builtin : {RenderCore::UShader::GetDefault(), RenderCore::UShader::GetUnlit(), RenderCore::UShader::GetSplatBasic(), RenderCore::UShader::GetSplatExtended()}) {
             if (ImGui::Selectable(Builtin->GetName().c_str(), Shader == Builtin)) {
                 SetMaterialShader(Builtin->GetSourcePath());
             }

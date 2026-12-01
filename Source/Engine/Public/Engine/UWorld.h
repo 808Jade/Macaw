@@ -227,9 +227,14 @@ namespace Engine {
          * @brief 뷰포트 입력을 받아 프레임 시간에 따라 액터의 동작을 갱신합니다.
          * @param[in] Input 현재 프레임의 키보드·마우스 입력 상태입니다.
          * @param[in] DeltaTime 이전 갱신 이후의 경과 시간이며 초 단위입니다.
+         * @param[in] MouseClickRay 이번 프레임의 유효한 게임 뷰포트 클릭 광선입니다.
          * @return 요청한 처리를 완료하면 true, 실패하면 false입니다.
          */
-        bool Input(const Core::FInput& Input, float DeltaTime);
+        bool Input(const Core::FInput& Input, float DeltaTime, const FRay* MouseClickRay = nullptr);
+
+        /** @brief 게임 입력 중 일반 마우스 커서를 표시할지 설정합니다. */
+        void SetMouseCursorVisible(bool Visible);
+        bool IsMouseCursorVisible() const;
 
         /**
          * @brief 실행 중인 월드의 카메라 관리자를 반환합니다.
@@ -399,6 +404,9 @@ namespace Engine {
          */
         Engine::FWorldHit Raycast(const FVector& Origin, const FVector& Direction, const Engine::AActor* Ignored) const;
 
+        /** @brief 첫 번째 물리 차단 충돌이 Landscape인 경우에만 충돌 위치를 반환합니다. */
+        Engine::FWorldHit RaycastLandscape(const FRay& Ray, Core::FLength MaxDistance, const Engine::AActor* Ignored = nullptr) const;
+
         /**
          * @brief 이름으로 살아 있는 액터를 찾습니다.
          * @param[in] Name 아웃라이너에 보이는 액터 이름입니다.
@@ -561,6 +569,7 @@ namespace Engine {
          * @brief 월드가 관리하는 현재 게임 실행 상태입니다.
          */
         Engine::EWorldPlayState mPlayState{Engine::EWorldPlayState::Stopped};
+        bool mMouseCursorVisible{};
 
         std::unique_ptr<Engine::FLuaRuntime> mLuaRuntime{};
 

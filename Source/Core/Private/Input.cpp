@@ -61,6 +61,9 @@ namespace Core {
 
         if (Down) {
             mPressed.set(Index);
+            if (Key == EKey::MouseLeft) {
+                mMouseLeftPressPosition = mMousePosition;
+            }
 
             if (CanRead(EInputRoute::Game)) {
                 mGamePressed.set(Index);
@@ -175,6 +178,10 @@ namespace Core {
      */
     FVector2 FInput::GetMousePosition(EInputRoute Route) const {
         return CanRead(Route) ? mMousePosition : FVector2{};
+    }
+
+    FVector2 FInput::GetMouseLeftPressPosition(EInputRoute Route) const {
+        return WasPressed(EKey::MouseLeft, Route) ? mMouseLeftPressPosition : FVector2{};
     }
 
     /**

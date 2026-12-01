@@ -17,6 +17,7 @@
 #include "Engine/EPrimitiveType.h"
 #include "Engine/FDrawText.h"
 #include "Engine/FDrawSprite.h"
+#include "Engine/FSplatSceneData.h"
 #include "PhysicsRuntime/FClothSimulData.h"
 
 #include <memory>
@@ -220,6 +221,11 @@ namespace Engine {
          * @brief 파티클 컴포넌트가 매 Tick 만든 그리기 데이터이며 파티클이 아니면 비어 있습니다.
          */
         std::shared_ptr<const Engine::FParticleRenderData> mParticles{};
+
+        /**
+         * @brief 스플랫 지형이 렌더러에 넘기는 텍스처와 상수이며, 스플랫 지형이 아니면 비어 있습니다.
+         */
+        std::optional<Engine::FSplatSceneData> mSplat{};
     };
 
 }

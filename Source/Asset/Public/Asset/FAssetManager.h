@@ -260,6 +260,14 @@ namespace Asset {
         Asset::UTexture2D* LoadNormalMap(const std::filesystem::path& Path, Core::FString& Error);
 
         /**
+         * @brief 이미지를 선형 색상(sRGB 변환 없음)으로 로드하고 전용 캐시에 보관합니다. 스플랫 맵처럼 값 자체가 데이터인 텍스처에 씁니다.
+         * @param[in] Path 불러올 텍스처의 경로입니다.
+         * @param[out] Error 실패 원인을 받을 문자열입니다.
+         * @return 캐시가 소유한 텍스처의 비소유 주소이며 실패하면 nullptr입니다.
+         */
+        Asset::UTexture2D* LoadLinearTexture(const std::filesystem::path& Path, Core::FString& Error);
+
+        /**
          * @brief 재질 에셋과 텍스처 참조를 로드하여 캐시에 보관합니다.
          * @param[in] Path 프로젝트 머티리얼 경로입니다.
          * @param[out] Error 실패 원인입니다.

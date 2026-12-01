@@ -15,6 +15,7 @@
 #include "Engine/Component/UDecalComponent.h"
 #include "Engine/EngineStats.h"
 #include "Engine/Component/ULightComponentBase.h"
+#include "Engine/Component/ULandscapeComponent.h"
 
 #include "Engine/MeshPicking.h"
 #include "Engine/Component/UMeshComponent.h"
@@ -611,6 +612,29 @@ namespace Engine {
         return Hit;
     }
 
+    Engine::FWorldHit Engine::UWorld::RaycastLandscape(const FRay& Ray, Core::FLength MaxDistance, const Engine::AActor* Ignored) const {
+        if (mPhysicsScene == nullptr) {
+            return {};
+        }
+
+        const PhysicsRuntime::FIgnoreBodyPredicate ShouldIgnore{[Ignored](const PhysicsRuntime::FBodyInstance& Body) {
+            const Engine::UPrimitiveComponent* Component{Body.GetOwnerComponent()};
+            return Ignored != nullptr && Component != nullptr && Component->GetOwner() == Ignored;
+        }};
+        PhysicsRuntime::FBodySweepHit Hit{};
+        if (!mPhysicsScene->Raycast(Ray, MaxDistance, Hit, ShouldIgnore)) {
+            return {};
+        }
+
+        auto* Landscape{CoreUObject::Cast<Engine::ULandscapeComponent>(Hit.mBody->GetOwnerComponent())};
+        Engine::AActor* Actor{Landscape != nullptr ? Landscape->GetOwner() : nullptr};
+        if (Actor == nullptr || Actor->IsPendingDestroy()) {
+            return {};
+        }
+
+        return {CoreUObject::MakeObjectRef(Actor), CoreUObject::MakeObjectRef<Engine::UPrimitiveComponent>(Landscape), Hit.mImpactPoint, Hit.mDistance};
+    }
+
     /**
      * @brief 이름으로 살아 있는 액터를 찾습니다.
      */
@@ -707,6 +731,7 @@ namespace Engine {
         FDispatchScope Scope{this};
 
         mPlayState = Engine::EWorldPlayState::Starting;
+        mMouseCursorVisible = false;
         mTime = {};
         mTickCount = 0;
 
@@ -904,13 +929,13 @@ namespace Engine {
     /**
      * @brief 뷰포트 입력을 받아 프레임 시간에 따라 액터의 동작을 갱신합니다.
      */
-    bool Engine::UWorld::Input(const Core::FInput& Input, float DeltaTime) {
+    bool Engine::UWorld::Input(const Core::FInput& Input, float DeltaTime, const FRay* MouseClickRay) {
         if ((mWorldType != Engine::EWorldType::Game && mWorldType != Engine::EWorldType::PIE) || mPlayState != Engine::EWorldPlayState::Playing || IsDispatching() || !CanBeginActor() || !std::isfinite(DeltaTime) || DeltaTime < 0.0f) {
             return false;
         }
 
         if (mLuaRuntime != nullptr) {
-            mLuaRuntime->SetFrameInput(Input);
+            mLuaRuntime->SetFrameInput(Input, MouseClickRay);
         }
 
         Engine::AActor* Actor{GetInputTarget()};
@@ -923,6 +948,14 @@ namespace Engine {
         Actor->Input(Input, DeltaTime);
 
         return true;
+    }
+
+    void Engine::UWorld::SetMouseCursorVisible(bool Visible) {
+        mMouseCursorVisible = Visible;
+    }
+
+    bool Engine::UWorld::IsMouseCursorVisible() const {
+        return mMouseCursorVisible;
     }
 
     /**

@@ -45,6 +45,7 @@
 #include "FSkyResources.h"
 #include "FGridResources.h"
 #include "FEditorMeshConstants.h"
+#include "FSplatConstants.h"
 #include "FTextRenderer.h"
 #include "FSpriteRenderer.h"
 #include "FParticleRenderer.h"
@@ -244,6 +245,11 @@ namespace Renderer {
         mShadowResources.reset();
         mDefaultMaterial.reset();
         mDefaultMaterialTexture.reset();
+        mDefaultSplatMap.reset();
+        mDefaultLayerAlbedo.reset();
+        mDefaultLayerNormal.reset();
+        mSplatBuffer.Reset();
+        mSplatMapSampler.Reset();
         mCheckerboardBackground.Reset();
         mMaterialSampler.Reset();
 
@@ -1081,7 +1087,7 @@ namespace Renderer {
         Sampler.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
         Sampler.MaxLOD = D3D11_FLOAT32_MAX;
 
-        if (FAILED(mDevice->CreateSamplerState(&Sampler, mMaterialSampler.GetAddressOf()))) {
+        if (FAILED(mDevice->CreateSamplerState(&Sampler, mMaterialSampler.GetAddressOf())) || !CreateSplatResources()) {
             return false;
         }
 
@@ -1857,6 +1863,78 @@ namespace Renderer {
     }
 
     /**
+     * @brief 스플랫 지형의 상수 버퍼, Clamp 샘플러, 중립 기본 텍스처를 만듭니다.
+     */
+    bool Renderer::FRenderer::CreateSplatResources() {
+        Core::FString Error{};
+
+        if (!mSplatBuffer.Create(mDevice.Get(), Error)) {
+            return false;
+        }
+
+        D3D11_SAMPLER_DESC Sampler{};
+        Sampler.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        Sampler.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+        Sampler.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+        Sampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        Sampler.MaxLOD = D3D11_FLOAT32_MAX;
+
+        if (FAILED(mDevice->CreateSamplerState(&Sampler, mSplatMapSampler.GetAddressOf()))) {
+            return false;
+        }
+
+        const auto MakeTexture{[this](std::unique_ptr<Asset::UTexture2D>& Texture, Core::TArray<Uint8> Pixels, bool SRGB) {
+            Texture = CoreUObject::NewObject<Asset::UTexture2D>();
+
+            return Texture->SetPixels(1, 1, Asset::ETextureFormat::RGBA8, std::move(Pixels)) && Texture->SetSRGB(SRGB) && Texture->CreateResources(mDevice.Get());
+        }};
+
+        return MakeTexture(mDefaultSplatMap, {255, 0, 0, 0}, false) && MakeTexture(mDefaultLayerAlbedo, {128, 128, 128, 255}, true) && MakeTexture(mDefaultLayerNormal, {128, 128, 255, 255}, false);
+    }
+
+    /**
+     * @brief 스플랫 지형 한 개의 맵·레이어 텍스처, 샘플러, 상수를 바인딩합니다.
+     */
+    void Renderer::FRenderer::BindSplatResources(const Engine::FSplatSceneData& Splat) {
+        const auto View{[](const CoreUObject::TObjectRef<Asset::UTexture2D>& Texture, const Asset::UTexture2D& Fallback) {
+            ID3D11ShaderResourceView* Resource{Texture != nullptr ? Texture->GetShaderResourceView() : nullptr};
+
+            return Resource != nullptr ? Resource : Fallback.GetShaderResourceView();
+        }};
+
+        Core::TStaticArray<ID3D11ShaderResourceView*, 9> Resources{};
+
+        for (Index_t Layer{}; Layer < 4; ++Layer) {
+            Resources[Layer] = View(Splat.mLayerAlbedo[Layer], *mDefaultLayerAlbedo);
+            Resources[4 + Layer] = View(Splat.mLayerNormal[Layer], *mDefaultLayerNormal);
+        }
+
+        Resources[8] = View(Splat.mSplatMap, *mDefaultSplatMap);
+
+        Renderer::FSplatConstants Constants{};
+        Constants.mTileLengths = Splat.mTileLengths;
+        Constants.mTerrainSize = {Splat.mTerrainSize.x, Splat.mTerrainSize.y, 0.0f, 0.0f};
+        Constants.mParameters = {static_cast<float>(Splat.mTilingSpace), static_cast<float>(Splat.mDebugMode), 0.0f, 0.0f};
+
+        mSplatBuffer.Update(mContext.Get(), Constants);
+        mSplatBuffer.Bind(mContext.Get(), RenderCore::EShaderStage::Pixel, 6);
+        mContext->PSSetShaderResources(10, static_cast<UINT>(Resources.size()), Resources.data());
+
+        ID3D11SamplerState* Sampler{mSplatMapSampler.Get()};
+
+        mContext->PSSetSamplers(2, 1, &Sampler);
+    }
+
+    /**
+     * @brief BindSplatResources가 연결한 텍스처 슬롯 t10~t18을 비웁니다.
+     */
+    void Renderer::FRenderer::UnbindSplatResources() {
+        const Core::TStaticArray<ID3D11ShaderResourceView*, 9> Empty{};
+
+        mContext->PSSetShaderResources(10, static_cast<UINT>(Empty.size()), Empty.data());
+    }
+
+    /**
      * @brief 정렬된 드로 목록을 상태 변경을 줄여 제출하고 인스턴스를 묶어 그립니다.
      */
     Uint32 Renderer::FRenderer::SubmitMeshCommands(ID3D11RasterizerState* Rasterizer, Renderer::EMeshPass Pass, std::span<const Renderer::FMeshDrawCommand> Commands, bool MarkDecalReceivers) {
@@ -1892,6 +1970,8 @@ namespace Renderer {
         }
 
         Renderer::FMaterialPipeline* LastPipeline{};
+        const Renderer::FScenePrimitive* LastSplatPrimitive{};
+        bool SplatBound{};
         Asset::UMaterial* LastMaterial{};
         Asset::UStaticMesh* LastMesh{};
         const RenderCore::TIndexBuffer<Uint32>* LastLandscapeIndexBuffer{};
@@ -1985,6 +2065,14 @@ namespace Renderer {
                 LastMaterial = Command.mMaterial;
             }
 
+            // 스플랫 바인딩은 머티리얼이 아니라 프리미티브에 속하므로 머티리얼 블록 밖에서 프리미티브가 바뀔 때마다 합니다.
+            if (SurfacePass && Command.mPrimitive->mProxy.mSplat.has_value() && LastSplatPrimitive != Command.mPrimitive) {
+                BindSplatResources(*Command.mPrimitive->mProxy.mSplat);
+
+                LastSplatPrimitive = Command.mPrimitive;
+                SplatBound = true;
+            }
+
             if (LastMesh != Command.mMesh) {
                 if (SurfacePass) {
                     Renderer::RendererStats::MeshBinds.Add();
@@ -2040,6 +2128,10 @@ namespace Renderer {
             const Core::TStaticArray<ID3D11ShaderResourceView*, 3> EmptyLightingResources{};
 
             mContext->PSSetShaderResources(7, static_cast<UINT>(EmptyLightingResources.size()), EmptyLightingResources.data());
+
+            if (SplatBound) {
+                UnbindSplatResources();
+            }
         }
 
         return DrawCalls;

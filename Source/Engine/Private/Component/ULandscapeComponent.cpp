@@ -9,13 +9,16 @@
 #include "Asset/FHeightmap.h"
 #include "Asset/FLandscapeMeshBuilder.h"
 #include "Asset/LandscapeDataAccess.h"
+#include "Asset/UMaterial.h"
 #include "Asset/UStaticMesh.h"
 #include "Core/Base/ErrorHandler.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/ALandscape.h"
 #include "Engine/FPrimitiveSceneProxy.h"
+#include "PhysicsRuntime/UBodySetup.h"
 
+#include <cstdint>
 #include <utility>
 
 namespace Engine {
@@ -109,11 +112,24 @@ namespace Engine {
     }
 
     /**
-     * @brief 소유 ALandscape의 하이트맵과 설정으로 컴포넌트 메시를 다시 만듭니다.
+     * @brief 컴포넌트의 정적 충돌 셋업을 반환합니다.
+     */
+    const PhysicsRuntime::UBodySetup* Engine::ULandscapeComponent::GetBodySetup() const {
+        return mHasMesh ? mLandscapeBodySetup.get() : nullptr;
+    }
+
+    /**
+     * @brief 소유 ALandscape의 하이트맵과 설정으로 컴포넌트 메시와 충돌 셋업을 다시 만듭니다.
      */
     bool Engine::ULandscapeComponent::ResolveMesh() {
         mHasMesh = BuildMesh();
+
+        if (!mHasMesh) {
+            mLandscapeBodySetup.reset();
+        }
+
         MarkRenderStateDirty();
+        RecreatePhysicsState();
 
         return mHasMesh;
     }
@@ -127,7 +143,7 @@ namespace Engine {
     }
 
     /**
-     * @brief 메시 컴포넌트의 프록시에 컴포넌트 배치와 소유 ALandscape의 LOD 설정을 더해 만듭니다.
+     * @brief 메시 컴포넌트의 프록시에 컴포넌트 배치, 소유 ALandscape의 LOD 설정과 스플랫 데이터를 더해 만듭니다.
      */
     Engine::FPrimitiveSceneProxy Engine::ULandscapeComponent::CreateSceneProxy() const {
         Engine::FPrimitiveSceneProxy Proxy{Engine::UMeshComponent::CreateSceneProxy()};
@@ -137,7 +153,7 @@ namespace Engine {
         Data.mSectionBaseY = mSectionBaseY;
 
         // 소유 ALandscape가 없으면 메시도 없어 그려지지 않으므로 기본 LOD 설정을 그대로 둡니다.
-        if (const Engine::ALandscape* Landscape{GetLandscape()}; Landscape != nullptr) {
+        if (Engine::ALandscape* Landscape{GetLandscape()}; Landscape != nullptr) {
             Data.mLandscapeId = Landscape->GetGuid();
             Data.mSubsectionSizeQuads = Landscape->GetSubsectionSizeQuads();
             Data.mNumSubsections = Landscape->GetNumSubsections();
@@ -148,13 +164,20 @@ namespace Engine {
             Data.mForcedLODCheckerboard = Landscape->GetForcedLODCheckerboard();
             Data.mFreezeLOD = Landscape->GetFreezeLOD();
             Data.mStitchEdges = Landscape->GetStitchEdges();
+
+            // 지형 머티리얼을 지정하지 않았으면 스플랫 레이어를 섞는 SplatBasic 기본 머티리얼로 그립니다.
+            if (Proxy.mMaterial == nullptr) {
+                Proxy.mMaterial = Landscape->GetFallbackMaterial();
+            }
+
+            Proxy.mSplat = Landscape->GetSplatSceneData();
         }
 
         return Proxy;
     }
 
     /**
-     * @brief 소유 ALandscape에서 하이트맵과 설정을 읽어 컴포넌트 메시를 만듭니다.
+     * @brief 소유 ALandscape에서 하이트맵과 설정을 읽어 컴포넌트 메시와 충돌 셋업을 만듭니다.
      */
     bool Engine::ULandscapeComponent::BuildMesh() {
         Engine::ALandscape* Landscape{GetLandscape()};
@@ -191,6 +214,32 @@ namespace Engine {
             NewMesh->SetOuter(this);
             mLandscapeMesh = std::move(NewMesh);
         }
+
+        if (mLandscapeBodySetup == nullptr) {
+            mLandscapeBodySetup = CoreUObject::NewObject<PhysicsRuntime::UBodySetup>();
+            mLandscapeBodySetup->SetName("LandscapeBodySetup");
+            mLandscapeBodySetup->SetOuter(this);
+        }
+
+        // 높이 필드를 붙일 수 없을 때 쓰는 대체 삼각형 메시입니다. 정점은 렌더 메시와 같은 컴포넌트 로컬 위치입니다.
+        const Asset::FMeshData& Data{Mesh->GetMeshData()};
+        mLandscapeBodySetup->SetTriangleMesh(Data.GetPositions(), Data.GetIndices());
+
+        // 높이 필드는 렌더 메시와 같은 규칙(LandscapeDataAccess)으로 이 컴포넌트 범위의 (ComponentSizeQuads + 1)² 샘플을 읽습니다.
+        const Uint32 SizeVerts{Landscape->GetComponentSizeQuads() + 1};
+        Core::TArray<std::uint16_t> Heights{};
+        Heights.reserve(static_cast<std::size_t>(SizeVerts) * SizeVerts);
+
+        for (Uint32 Y{}; Y < SizeVerts; ++Y) {
+            for (Uint32 X{}; X < SizeVerts; ++X) {
+                Heights.push_back(Asset::LandscapeDataAccess::GetHeightValue(*Heightmap, OffsetX, OffsetY, mSectionBaseX + X, mSectionBaseY + Y));
+            }
+        }
+
+        // 컴포넌트 로컬 원점은 지형의 첫 정점이므로, 첫 샘플은 SectionBase × CellSize에 놓습니다.
+        const float Spacing{Landscape->GetCellSize().GetBase()};
+        const FVector Origin{Spacing * static_cast<float>(mSectionBaseX), Spacing * static_cast<float>(mSectionBaseY), 0.0f};
+        mLandscapeBodySetup->SetHeightField(SizeVerts, SizeVerts, std::move(Heights), Landscape->GetCellSize(), Landscape->GetMaxHeight(), Origin);
 
         return true;
     }

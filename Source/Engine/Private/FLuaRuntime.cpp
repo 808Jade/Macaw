@@ -115,12 +115,14 @@ void FLuaRuntime::ReloadChangedScripts() {
     }
 }
 
-void FLuaRuntime::SetFrameInput(const Core::FInput& Input) {
+void FLuaRuntime::SetFrameInput(const Core::FInput& Input, const FRay* MouseClickRay) {
     mFrameInput = Input;
+    mMouseClickRay = MouseClickRay != nullptr ? std::optional{*MouseClickRay} : std::nullopt;
 }
 
 void FLuaRuntime::ClearFrameInput() {
     mFrameInput = {};
+    mMouseClickRay.reset();
 }
 
 sol::protected_function FLuaRuntime::LoadChunk(const std::filesystem::path& Path) {

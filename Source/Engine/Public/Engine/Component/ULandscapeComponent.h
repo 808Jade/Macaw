@@ -23,7 +23,9 @@ namespace Engine {
      * @brief ALandscape가 나눈 지형 컴포넌트 하나의 메시를 만들어 소유하는 컴포넌트입니다.
      * @details 언리얼 ULandscapeComponent에 대응하며 컬링과 LOD의 단위입니다. 자기 위치(SectionBase)만 저장하고,
      *          하이트맵과 지형 설정은 소유 ALandscape에서 읽습니다. 메시 경계 상자가 곧 이 컴포넌트의 경계 상자입니다.
-     *          충돌 형상은 아직 제공하지 않습니다.
+     *          충돌은 LandscapeComponent마다 정적 바디 셋업 하나로 만들며, 컴포넌트 범위의 원본 높이 샘플로 만든 높이 필드를 우선 사용하고,
+     *          높이 필드를 붙일 수 없으면 컴포넌트 메시의 정점과 인덱스로 만든 삼각형 메시를 사용합니다.
+     *          스플랫 텍스처와 설정은 소유 ALandscape가 가지며, 프록시를 만들 때 읽어 옵니다.
      * @ingroup Engine
      */
     UCLASS()
@@ -93,6 +95,12 @@ namespace Engine {
         const Asset::FMeshData& GetMeshData() const override;
 
         /**
+         * @brief 컴포넌트의 정적 충돌 형상을 담은 바디 셋업을 반환합니다.
+         * @return 컴포넌트 메시가 없으면 nullptr입니다.
+         */
+        const PhysicsRuntime::UBodySetup* GetBodySetup() const override;
+
+        /**
          * @brief 소유 ALandscape의 하이트맵과 설정으로 컴포넌트 메시를 다시 만듭니다.
          * @return 메시를 만들면 true입니다.
          */
@@ -105,8 +113,9 @@ namespace Engine {
         bool ShouldCreateRenderState() const override;
 
         /**
-         * @brief 메시 컴포넌트의 프록시에 컴포넌트 배치와 소유 ALandscape의 LOD 설정을 더해 만듭니다.
+         * @brief 메시 컴포넌트의 프록시에 컴포넌트 배치, 소유 ALandscape의 LOD 설정과 스플랫 데이터를 더해 만듭니다.
          * @details 언리얼 FLandscapeComponentSceneProxy처럼 렌더러가 LandscapeComponent를 구분해 LOD를 고르고, 컬링·LOD 통계를 셀 수 있게 합니다.
+         *          소유 ALandscape에 머티리얼이 없으면 SplatBasic 기본 머티리얼을 연결합니다.
          * @return 현재 상태를 담은 프록시입니다.
          */
         Engine::FPrimitiveSceneProxy CreateSceneProxy() const override;
@@ -135,6 +144,11 @@ namespace Engine {
          * @brief 컴포넌트 메시입니다. 렌더 프록시가 주소를 참조하므로 한 번 만들면 객체를 유지하고 내용만 교체합니다.
          */
         std::unique_ptr<Asset::UStaticMesh> mLandscapeMesh{};
+
+        /**
+         * @brief 컴포넌트 범위의 높이 필드 샘플과 대체 삼각형 메시 데이터를 보관하는 정적 충돌 셋업입니다.
+         */
+        std::unique_ptr<PhysicsRuntime::UBodySetup> mLandscapeBodySetup{};
 
         /**
          * @brief 현재 설정에 해당하는 컴포넌트 메시가 있는지 나타냅니다.

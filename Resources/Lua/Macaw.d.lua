@@ -344,6 +344,12 @@ function Actor:AddActorWorldOffset(DeltaLocation, Sweep) end
 ---@return MacawComponent?
 function Actor:GetComponentByClass(ClassName) end
 
+--- 지정한 클래스 또는 그 파생 클래스에 해당하는 컴포넌트를 소유 순서대로 모두 반환합니다.
+--- 일치하는 컴포넌트가 없으면 빈 테이블을 반환합니다. 등록되지 않았거나 컴포넌트가 아닌 클래스 이름을 넘기면 오류가 발생합니다.
+---@param ClassName string
+---@return MacawComponent[]
+function Actor:GetComponentsByClass(ClassName) end
+
 --- 이름이 정확히 일치하는 첫 번째 컴포넌트를 반환합니다. 없으면 nil입니다.
 ---@param Name string
 ---@return MacawComponent?
