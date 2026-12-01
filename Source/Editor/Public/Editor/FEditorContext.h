@@ -14,6 +14,8 @@
 #include "CoreUObject/Reflection/FPropertyValue.h"
 #include "Engine/FWorldHandle.h"
 #include "Engine/FEditorCameraState.h"
+#include "Engine/Navigation/FNavMeshDebugGeometry.h"
+#include "Engine/Navigation/FNavPath.h"
 
 #include <filesystem>
 #include <functional>
@@ -842,6 +844,14 @@ namespace Editor {
         void DrawClothSimTest(Engine::FPrimitiveDrawInterface& DrawInterface, float Thickness) const;
 
         /**
+         * @brief 표시가 켜져 있으면 내비메시의 면과 바깥 경계를 그리고, 찾은 경로가 있으면 경로선을 그립니다.
+         * @details 빌드한 월드를 보고 있을 때만 그립니다.
+         * @param[in,out] DrawInterface 도형을 수집할 그리기 인터페이스입니다.
+         * @param[in] Thickness 기본 선분 두께이며 경계선은 더 굵게 그립니다.
+         */
+        void DrawNavMesh(Engine::FPrimitiveDrawInterface& DrawInterface, float Thickness) const;
+
+        /**
          * @brief 컴포넌트 천 시뮬레이션 결과를 뷰포트에 그릴지 반환합니다.
          * @return 그리면 true입니다.
          */
@@ -901,6 +911,17 @@ namespace Editor {
          * @param[in] Invocation 명령 이름·사용법·입력·인자입니다.
          */
         void ExecuteAllowTearing(const Editor::FConsoleInvocation& Invocation);
+
+        /**
+         * @brief 현재 월드의 형상으로 내비메시를 빌드해 표시하고 결과를 콘솔에 남깁니다. 실패하면 기존 내비메시를 유지합니다.
+         */
+        void BuildNavMesh();
+
+        /**
+         * @brief 선택한 두 액터의 발 위치 사이 경로를 찾아 표시하고 결과를 콘솔에 남깁니다.
+         * @details 먼저 선택한 액터가 출발, 나중에 선택한 액터가 도착입니다.
+         */
+        void FindNavPath();
 
         /**
          * @brief PIE 세션이 편집 잠금과 원본·복제 조회 상태를 관리하도록 접근을 허용합니다.
@@ -993,6 +1014,26 @@ namespace Editor {
          * @brief 월드의 소유권과 렌더러를 제공하는 엔진의 비소유 주소입니다.
          */
         Engine::UEngine* mEngine{};
+
+        /**
+         * @brief 마지막으로 빌드한 월드 내비메시의 표시용 도형입니다.
+         */
+        Engine::FNavMeshDebugGeometry mNavMeshGeometry{};
+
+        /**
+         * @brief 내비메시를 빌드한 월드이며, 다른 월드를 보고 있으면 표시하지 않습니다.
+         */
+        Engine::FWorldHandle mNavMeshWorld{};
+
+        /**
+         * @brief 내비메시를 뷰포트에 표시할지 여부입니다.
+         */
+        bool mShowNavMesh{};
+
+        /**
+         * @brief 마지막으로 찾은 경로이며, 찾지 않았거나 지웠으면 점이 없습니다.
+         */
+        Engine::FNavPath mNavPath{};
 
         /**
          * @brief 격자 천 테스트의 시뮬레이션이며 꺼져 있으면 비어 있습니다.

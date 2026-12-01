@@ -100,10 +100,29 @@ namespace Engine {
     }
 
     /**
+     * @brief 단색 삼각형을 프레임 목록에 추가합니다.
+     */
+    void Engine::FPrimitiveDrawInterface::DrawTriangle(const FVector& A, const FVector& B, const FVector& C, const FVector& Color, float Opacity, bool DepthTest) {
+        if (!A.IsFinite() || !B.IsFinite() || !C.IsFinite() || !Color.IsFinite() || !std::isfinite(Opacity) || Opacity <= 0.0f) {
+            return;
+        }
+
+        mTriangles.push_back(Engine::FDrawTriangle{A, B, C, Color, std::min(Opacity, 1.0f), DepthTest});
+    }
+
+    /**
+     * @brief 현재 프레임에 수집한 보조 삼각형을 반환합니다.
+     */
+    const Core::TArray<Engine::FDrawTriangle>& Engine::FPrimitiveDrawInterface::GetTriangles() const {
+        return mTriangles;
+    }
+
+    /**
      * @brief 현재 프레임의 보조 선분 목록을 비웁니다.
      */
     void Engine::FPrimitiveDrawInterface::Clear() {
         mLines.clear();
+        mTriangles.clear();
         mMeshes.clear();
         mSprites.clear();
         mTexts.clear();

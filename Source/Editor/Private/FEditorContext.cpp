@@ -2054,6 +2054,45 @@ namespace Editor {
     }
 
     /**
+     * @brief 내비메시의 면과 바깥 경계, 경로선을 그립니다.
+     */
+    void Editor::FEditorContext::DrawNavMesh(Engine::FPrimitiveDrawInterface& DrawInterface, float Thickness) const {
+        if (!(mNavMeshWorld == mWorld)) {
+            return;
+        }
+
+        // 경로는 내비메시를 숨겨도 보이며, 지형에 묻히지 않게 깊이 검사 없이 그립니다.
+        const FVector PathLift{0.0f, 0.0f, 0.1f};
+        const FVector PathColor{mNavPath.mStatus == Engine::ENavPathStatus::Complete ? FVector{1.0f, 0.85f, 0.1f} : FVector{1.0f, 0.25f, 0.1f}};
+
+        for (Index_t Index{}; Index + 1 < mNavPath.mPoints.size(); ++Index) {
+            DrawInterface.DrawLine(mNavPath.mPoints[Index] + PathLift, mNavPath.mPoints[Index + 1] + PathLift, PathColor, false, Thickness * 4.0f);
+        }
+
+        if (!mShowNavMesh) {
+            return;
+        }
+
+        // 지면과 겹쳐 깜빡이거나 파묻히지 않게 띄웁니다.
+        const FVector Lift{0.0f, 0.0f, 0.05f};
+        const FVector FaceColor{0.15f, 0.75f, 0.2f};
+        const FVector BoundaryColor{0.0f, 0.25f, 0.05f};
+        constexpr float FaceOpacity{0.35f};
+
+        const Core::TArray<FVector>& Triangles{mNavMeshGeometry.mTriangles};
+
+        for (Index_t Index{}; Index + 2 < Triangles.size(); Index += 3) {
+            DrawInterface.DrawTriangle(Triangles[Index] + Lift, Triangles[Index + 1] + Lift, Triangles[Index + 2] + Lift, FaceColor, FaceOpacity, true);
+        }
+
+        const Core::TArray<FVector>& Edges{mNavMeshGeometry.mBoundaryEdges};
+
+        for (Index_t Index{}; Index + 1 < Edges.size(); Index += 2) {
+            DrawInterface.DrawLine(Edges[Index] + Lift, Edges[Index + 1] + Lift, BoundaryColor, true, Thickness * 3.0f);
+        }
+    }
+
+    /**
      * @brief 컴포넌트 천 시뮬레이션 결과를 뷰포트에 그릴지 반환합니다.
      */
     bool Editor::FEditorContext::IsClothDebugDrawEnabled() const {

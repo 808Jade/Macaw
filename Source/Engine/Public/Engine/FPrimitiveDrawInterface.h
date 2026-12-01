@@ -11,6 +11,7 @@
 #include "Engine/FDrawLine.h"
 #include "Engine/FDrawMesh.h"
 #include "Engine/FDrawText.h"
+#include "Engine/FDrawTriangle.h"
 #include "Engine/FPrimitiveSceneProxy.h"
 
 struct FBox;
@@ -70,6 +71,24 @@ namespace Engine {
         void DrawArc(const FVector& Center, const FVector& AxisU, const FVector& AxisV, Core::FLength Radius, Core::FAngle StartAngle, Core::FAngle EndAngle, const FVector& Color, bool DepthTest = true, float Thickness = 1.0f, float Opacity = 1.0f);
 
         /**
+         * @brief 단색 삼각형을 프레임 목록에 추가합니다. 렌더러는 모은 삼각형을 한 번에 그립니다.
+         * @param[in] A 첫 번째 꼭짓점입니다.
+         * @param[in] B 두 번째 꼭짓점입니다.
+         * @param[in] C 세 번째 꼭짓점입니다.
+         * @param[in] Color 삼각형에 사용할 RGB 색상입니다.
+         * @param[in] Opacity 불투명도입니다. 0 이하이면 추가하지 않습니다.
+         * @param[in] DepthTest 장면 깊이에 가려지게 할지 지정합니다.
+         * @note 앞면과 뒷면을 모두 그립니다.
+         */
+        void DrawTriangle(const FVector& A, const FVector& B, const FVector& C, const FVector& Color, float Opacity = 1.0f, bool DepthTest = true);
+
+        /**
+         * @brief 현재 프레임에 수집한 보조 삼각형을 반환합니다.
+         * @return 소유 객체가 유지하는 값의 참조입니다.
+         */
+        const Core::TArray<Engine::FDrawTriangle>& GetTriangles() const;
+
+        /**
          * @brief 현재 프레임의 보조 선분과 메시 목록을 비웁니다.
          */
         void Clear();
@@ -112,6 +131,11 @@ namespace Engine {
          * @brief 현재 프레임에 수집한 보조 선분입니다.
          */
         Core::TArray<Engine::FDrawLine> mLines{};
+
+        /**
+         * @brief 현재 프레임에 수집한 보조 삼각형입니다.
+         */
+        Core::TArray<Engine::FDrawTriangle> mTriangles{};
 
         /**
          * @brief 현재 프레임에 표시할 에디터 메시와 피킹 의미의 목록입니다.

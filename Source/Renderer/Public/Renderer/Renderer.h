@@ -26,6 +26,7 @@
 #include "Asset/UTexture2D.h"
 #include "Asset/UMaterial.h"
 #include "Renderer/FLineVertex.h"
+#include "Renderer/FTriangleVertex.h"
 #include "Core/Types.h"
 
 #include <d3d11.h>
@@ -405,6 +406,14 @@ namespace Renderer {
         void DrawLines(const Engine::FPrimitiveDrawInterface* Elements, bool DepthTest);
 
         /**
+         * @brief 깊이 검사 단계에 해당하는 보조 삼각형을 정점 버퍼 하나에 모아 한 번에 그립니다.
+         * @param[in] Elements 이번 프레임의 에디터 보조 도형입니다.
+         * @param[in] DepthTest 현재 제출할 깊이 검사 단계입니다.
+         * @note 깊이는 검사만 하고 기록하지 않으며, 알파 블렌딩합니다.
+         */
+        void DrawTriangles(const Engine::FPrimitiveDrawInterface* Elements, bool DepthTest);
+
+        /**
          * @brief 깊이 검사 단계에 해당하는 에디터 메시들을 GPU에 제출합니다.
          * @param[in] Elements 이번 프레임의 에디터 도형 요청 목록입니다.
          * @param[in] DepthTest 현재 제출할 깊이 검사 단계입니다.
@@ -665,6 +674,21 @@ namespace Renderer {
         Microsoft::WRL::ComPtr<ID3D11InputLayout> mLineLayout{};
 
         /**
+         * @brief 보조 삼각형 정점 셰이더입니다.
+         */
+        Microsoft::WRL::ComPtr<ID3D11VertexShader> mTriangleVertexShader{};
+
+        /**
+         * @brief 보조 삼각형 픽셀 셰이더입니다.
+         */
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> mTrianglePixelShader{};
+
+        /**
+         * @brief 보조 삼각형 정점 입력 레이아웃입니다.
+         */
+        Microsoft::WRL::ComPtr<ID3D11InputLayout> mTriangleLayout{};
+
+        /**
          * @brief 뷰·투영 상수 버퍼입니다.
          */
         RenderCore::TConstantBuffer<FMatrix> mViewBuffer{};
@@ -678,6 +702,11 @@ namespace Renderer {
          * @brief 보조 선분용 동적 정점 버퍼입니다.
          */
         RenderCore::TVertexBuffer<Renderer::FLineVertex> mLineBuffer{};
+
+        /**
+         * @brief 보조 삼각형용 동적 정점 버퍼입니다.
+         */
+        RenderCore::TVertexBuffer<Renderer::FTriangleVertex> mTriangleBuffer{};
 
         /**
          * @brief 메시 인스턴스의 객체 상수를 업로드하는 인스턴스 버퍼입니다.
@@ -759,6 +788,11 @@ namespace Renderer {
          * @brief 업로드할 보조 선분 정점입니다.
          */
         Core::TArray<Renderer::FLineVertex> mLineVertices{};
+
+        /**
+         * @brief 업로드할 보조 삼각형 정점입니다.
+         */
+        Core::TArray<Renderer::FTriangleVertex> mTriangleVertices{};
 
         /**
          * @brief 가로 픽셀 수입니다.

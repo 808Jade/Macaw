@@ -7,15 +7,22 @@
 #include "Editor/FEditorContext.h"
 #include "Core/FilePath.h"
 #include "Core/Stats.h"
+#include "CoreUObject/Reflection/Cast.h"
+#include "Engine/AActor.h"
 #include "Editor/FEditorViewport.h"
 #include "Engine/EPrimitiveType.h"
+#include "Engine/Navigation/FNavAgentLocation.h"
+#include "Engine/UWorld.h"
 #include "RenderCore/IRendererModule.h"
 
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <chrono>
+#include <iomanip>
 #include <optional>
 #include <sstream>
+#include <string>
 #include <type_traits>
 #include <utility>
 
@@ -114,6 +121,37 @@ namespace Editor {
                 SpawnPrimitive(Type == "plane" ? Engine::EPrimitiveType::Plane : Type == "sphere" ? Engine::EPrimitiveType::Sphere : Engine::EPrimitiveType::Cube);
             } else {
                 AddLog("Expected plane, cube or sphere.");
+            }
+        }});
+        mConsoleCommands.Register({"navmesh", "[hide]", {"hide"}, [this](const Editor::FConsoleInvocation& Invocation) {
+            std::istringstream Input{Core::FString{Invocation.mArguments}};
+            Core::FString Argument{};
+            Core::FString Extra{};
+            Input >> Argument >> Extra;
+
+            if (Argument.empty()) {
+                BuildNavMesh();
+            } else if (Argument == "hide" && Extra.empty()) {
+                mShowNavMesh = false;
+                AddLog("navmesh: hidden.");
+            } else {
+                AddLog(MakeUsage(Invocation));
+            }
+        }});
+
+        mConsoleCommands.Register({"navpath", "[clear]", {"clear"}, [this](const Editor::FConsoleInvocation& Invocation) {
+            std::istringstream Input{Core::FString{Invocation.mArguments}};
+            Core::FString Argument{};
+            Core::FString Extra{};
+            Input >> Argument >> Extra;
+
+            if (Argument.empty()) {
+                FindNavPath();
+            } else if (Argument == "clear" && Extra.empty()) {
+                mNavPath = {};
+                AddLog("navpath: cleared.");
+            } else {
+                AddLog(MakeUsage(Invocation));
             }
         }});
 
@@ -451,6 +489,94 @@ namespace Editor {
      */
     Core::TArray<Core::FString> Editor::FEditorContext::GetConsoleSuggestions(std::string_view Input) const {
         return mConsoleCommands.GetSuggestions(Input);
+    }
+
+    /**
+     * @brief 현재 월드의 형상으로 내비메시를 빌드합니다.
+     */
+    void Editor::FEditorContext::BuildNavMesh() {
+        Engine::UWorld* World{GetWorld()};
+
+        if (World == nullptr) {
+            AddLog("navmesh: there is no world.");
+
+            return;
+        }
+
+        const auto Start{std::chrono::steady_clock::now()};
+        std::size_t TriangleCount{};
+        Core::FString Error{};
+
+        if (!World->BuildNavMesh(Error, &TriangleCount)) {
+            AddLog("navmesh: build failed. " + Error + " (" + std::to_string(TriangleCount) + " triangles)");
+
+            return;
+        }
+
+        const auto Elapsed{std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - Start)};
+
+        mNavMeshGeometry = World->GetNavMesh().GetDebugGeometry();
+        mNavMeshWorld = mWorld;
+        mShowNavMesh = true;
+        mNavPath = {};
+
+        AddLog("navmesh:" + std::to_string(TriangleCount) + " triangles -> " + std::to_string(World->GetNavMesh().GetPolygonCount()) + " polygons in " + std::to_string(Elapsed.count()) + " ms.");
+    }
+
+    /**
+     * @brief 선택한 두 액터 사이의 경로를 찾습니다.
+     */
+    void Editor::FEditorContext::FindNavPath() {
+        // 실패한 요청 뒤에 이전 경로가 남아 새 결과처럼 보이지 않게 먼저 지웁니다.
+        mNavPath = {};
+
+        Engine::UWorld* World{GetWorld()};
+
+        // FindPath는 내비메시가 없으면 스스로 빌드하므로, 화면 표시와 어긋나지 않게 먼저 확인합니다.
+        if (World == nullptr || !World->GetNavMesh().IsValid() || !(mNavMeshWorld == mWorld)) {
+            AddLog("navpath: run navmesh first.");
+
+            return;
+        }
+
+        const Core::TArray<CoreUObject::TObjectRef<Engine::AActor>> Selected{GetSelectedActors()};
+        const Engine::AActor* StartActor{Selected.size() == 2 ? CoreUObject::Cast<Engine::AActor>(ResolveObject(Selected[0])) : nullptr};
+        const Engine::AActor* EndActor{Selected.size() == 2 ? CoreUObject::Cast<Engine::AActor>(ResolveObject(Selected[1])) : nullptr};
+
+        if (StartActor == nullptr || EndActor == nullptr) {
+            AddLog("navpath: select two actors (start first, then destination).");
+
+            return;
+        }
+
+        const FVector Start{Engine::FNavAgentLocation::FindFootLocation(*StartActor)};
+        const FVector End{Engine::FNavAgentLocation::FindFootLocation(*EndActor)};
+        const auto Describe{[](const FVector& Position) {
+            std::ostringstream Text{};
+            Text << std::fixed << std::setprecision(2) << '(' << Position.x << ", " << Position.y << ", " << Position.z << ')';
+
+            return Text.str();
+        }};
+
+        mNavPath = World->FindPath(Start, End);
+
+        if (mNavPath.mStatus == Engine::ENavPathStatus::StartOffMesh) {
+            AddLog("navpath: no navmesh near the start foot " + Describe(Start) + ".");
+        } else if (mNavPath.mStatus == Engine::ENavPathStatus::EndOffMesh) {
+            AddLog("navpath: no navmesh near the destination foot " + Describe(End) + ".");
+        } else if (mNavPath.mStatus == Engine::ENavPathStatus::Complete || mNavPath.mStatus == Engine::ENavPathStatus::Partial) {
+            float Length{};
+
+            for (Index_t Index{}; Index + 1 < mNavPath.mPoints.size(); ++Index) {
+                Length += (mNavPath.mPoints[Index + 1] - mNavPath.mPoints[Index]).Length();
+            }
+
+            std::ostringstream Text{};
+            Text << std::fixed << std::setprecision(2) << (mNavPath.mStatus == Engine::ENavPathStatus::Complete ? "navpath: " : mNavPath.mSearchLimitReached ? "navpath: search limit reached, partial path " : "navpath: destination unreachable, partial path ") << Length << " m, " << mNavPath.mPoints.size() << " points. " << Describe(Start) << " -> " << Describe(End);
+            AddLog(Text.str());
+        } else {
+            AddLog("navpath: path query failed.");
+        }
     }
 
     /**
