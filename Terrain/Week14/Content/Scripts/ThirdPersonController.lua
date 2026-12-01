@@ -13,6 +13,10 @@ local Settings = {
     TurnSpeed = 10.0,
     CameraDistance = 4.0,
     LookSensitivity = 0.003,
+    ClickCameraDistance = 8.0,
+    ClickRange = 100,
+    ClickArrivalDistance = 0.15,
+    ClickBlockedTime = 0.5,
 }
 
 local Clip = {
@@ -44,6 +48,38 @@ local function Axis(Positive, Negative)
     return (Input.IsDown(Positive) and 1 or 0) - (Input.IsDown(Negative) and 1 or 0)
 end
 
+local function HorizontalOffset(From, To)
+    return Vector.new(To.x - From.x, To.y - From.y, 0)
+end
+
+local function ClearClickDestination(Text)
+    if Text == "Arrived" then
+        State.mClickMarker:SetActorLocation(State.mClickDestination + UnitZ * 2.05)
+    end
+    State.mClickDestination = nil
+    State.mClickStallTime = 0
+    if State.mClickLabel then
+        State.mClickLabel:SetText(Text)
+    end
+end
+
+local function UpdateClickDestination()
+    if not State.mClickMarker or State.mDead then
+        return
+    end
+
+    local Origin, Direction = Input.GetMouseClickRay()
+    if Origin then
+        local Hit = World.RaycastLandscape(Origin, Direction, Settings.ClickRange, Actor)
+        if Hit.IsHit then
+            State.mClickDestination = Hit.Position
+            State.mClickStallTime = 0
+            State.mClickMarker:SetActorLocation(State.mClickDestination + UnitZ * 0.28)
+            State.mClickLabel:SetText("Target")
+        end
+    end
+end
+
 local function UpdateAnimation()
     State.mMesh:SetAnimGraphFloat("Speed", State.mSpeed)
     State.mMesh:SetAnimGraphFloat("VerticalSpeed", State.mVerticalSpeed)
@@ -65,7 +101,7 @@ local function ResetPlayer()
     State.mVerticalSpeed = 0
     State.mFacing = 0
     State.mYaw = 0
-    State.mPitch = -0.22
+    State.mPitch = State.mClickMarker and -0.55 or -0.22
     State.mCameraArm = 0
     State.mSpeed = 0
     State.mBusyAge = 0
@@ -79,6 +115,7 @@ local function ResetPlayer()
     State.mHit = false
     State.mBusy = ""
     State.mActionName = ""
+    ClearClickDestination("")
 
     UpdateAnimation()
 end
@@ -112,6 +149,7 @@ local function UpdateControls()
         State.mBusy = ""
         State.mAction = false
         State.mHit = false
+        ClearClickDestination("")
     end
 
     if State.mDead then
@@ -128,7 +166,7 @@ local function UpdateControls()
         State.mCrouch = false
     end
 
-    State.mAim = not State.mSwim and not State.mCrouch and Input.IsDown(Key.MouseRight)
+    State.mAim = not State.mClickMarker and not State.mSwim and not State.mCrouch and Input.IsDown(Key.MouseRight)
 
     if Input.WasPressed(Key.H) and State.mGrounded then
         StartHit()
@@ -145,13 +183,14 @@ local function UpdateControls()
             StartAction("Sword_Attack")
         elseif Input.WasPressed(Key.K) then
             StartAction("Spell_Simple_Shoot")
-        elseif Input.WasPressed(Key.MouseLeft) then
+        elseif not State.mClickMarker and Input.WasPressed(Key.MouseLeft) then
             StartAction(State.mAim and "Pistol_Shoot" or (State.mAlternatePunch and "Punch_Cross" or "Punch_Jab"))
             State.mAlternatePunch = not State.mAlternatePunch
         end
     end
 
     if Input.WasPressed(Key.Space) and State.mGrounded and State.mBusy == "" and not State.mSwim and not State.mDance then
+        ClearClickDestination("")
         State.mGrounded = false
         State.mVerticalSpeed = Settings.JumpSpeed
     end
@@ -163,7 +202,11 @@ local function MovePlayer(Step)
     end
     local Forward = Vector.new(math.cos(State.mYaw), math.sin(State.mYaw), 0)
     local Right = Vector.new(-Forward.y, Forward.x, 0)
-    local Direction = Forward * Axis(Key.W, Key.S) + Right * Axis(Key.D, Key.A)
+    local MoveForward, MoveRight = Axis(Key.W, Key.S), Axis(Key.D, Key.A)
+    if State.mClickDestination and (MoveForward ~= 0 or MoveRight ~= 0) then
+        ClearClickDestination("")
+    end
+    local Direction = Forward * MoveForward + Right * MoveRight
     if Direction:LengthSquared() > 1 then
         Direction = Direction:Normalized()
     end
@@ -172,6 +215,19 @@ local function MovePlayer(Step)
     local TargetSpeed = State.mSwim and 2.2 or ((State.mCrouch or State.mAim or Input.IsDown(Key.Z)) and Settings.WalkSpeed or (Sprint and Settings.SprintSpeed or Settings.MoveSpeed))
     local Rolling = State.mBusy == "Action" and State.mActionName == "Roll"
     local Blocked = State.mDead or State.mDance or (State.mBusy ~= "" and not Rolling)
+    local Previous = Actor:GetActorLocation()
+    local ClickDistance
+    if State.mClickDestination and not Blocked and not Rolling then
+        local ToTarget = HorizontalOffset(Previous, State.mClickDestination)
+        ClickDistance = ToTarget:Length()
+        if ClickDistance <= Settings.ClickArrivalDistance then
+            ClearClickDestination("Arrived")
+            State.mVelocity = Vector.new(0, 0, 0)
+            ClickDistance = nil
+        else
+            Direction = ToTarget * (1 / ClickDistance)
+        end
+    end
     local Desired = Direction * TargetSpeed
     if Blocked then
         Desired = Vector.new(0, 0, 0)
@@ -190,9 +246,12 @@ local function MovePlayer(Step)
         State.mFacing = WrapAngle(State.mFacing + Clamp(Turn, -MaxTurn, MaxTurn))
     end
 
-    local Previous = Actor:GetActorLocation()
     State.mVerticalSpeed = State.mVerticalSpeed - Settings.Gravity * Step
-    local Delta = Vector.new(State.mVelocity.x, State.mVelocity.y, State.mVerticalSpeed) * Step
+    local HorizontalDelta = State.mVelocity * Step
+    if ClickDistance and HorizontalDelta:LengthSquared() > ClickDistance * ClickDistance then
+        HorizontalDelta = Direction * ClickDistance
+    end
+    local Delta = HorizontalDelta + UnitZ * (State.mVerticalSpeed * Step)
     local Applied, _, HitAbove, WalkableFloor = Actor:MoveCapsuleController(Delta, Step, State.mGrounded)
     assert(Applied, "The capsule controller could not move.")
     State.mGrounded = WalkableFloor and State.mVerticalSpeed <= 0
@@ -201,8 +260,21 @@ local function MovePlayer(Step)
     end
 
     local Position = Actor:GetActorLocation()
-    local Horizontal = Vector.new(Position.x - Previous.x, Position.y - Previous.y, 0)
+    local Horizontal = HorizontalOffset(Previous, Position)
     State.mSpeed = Horizontal:Length() / Step
+    if ClickDistance then
+        local Remaining = HorizontalOffset(Position, State.mClickDestination):Length()
+        if Remaining <= Settings.ClickArrivalDistance then
+            ClearClickDestination("Arrived")
+            State.mVelocity = Vector.new(0, 0, 0)
+        else
+            State.mClickStallTime = ClickDistance - Remaining > 0.05 * Step and 0 or State.mClickStallTime + Step
+            if State.mClickStallTime >= Settings.ClickBlockedTime then
+                ClearClickDestination("Blocked")
+                State.mVelocity = Vector.new(0, 0, 0)
+            end
+        end
+    end
 
     if Position.z < -10 then
         ResetPlayer()
@@ -221,7 +293,7 @@ local function UpdateCamera(Step)
     local Target = Actor:GetActorLocation() + UnitZ * (State.mCrouch and 0.22 or 0.5)
     local Direction = Rotation:RotateVector(Back)
     local Obstacle = World.Raycast(Target, Direction, Actor)
-    local Distance = Settings.CameraDistance * (State.mAim and 0.75 or 1)
+    local Distance = State.mClickMarker and Settings.ClickCameraDistance or Settings.CameraDistance * (State.mAim and 0.75 or 1)
     local Limit = Obstacle.IsHit and Clamp(Obstacle.Distance - 0.20, 0.20, Distance) or Distance
     State.mCameraArm = State.mCameraArm <= 0 and Limit or math.min(Limit, State.mCameraArm + Step * 8)
 
@@ -235,6 +307,11 @@ function BeginPlay()
     State.mMesh = assert(Actor:GetComponentByClass("USkeletalMeshComponent"), "The third person character needs a skeletal mesh.")
     State.mCamera = assert(World.FindActor("Follow Camera"), "The follow camera is missing.")
     assert(World.SetActiveCamera(State.mCamera), "The follow camera needs a camera component.")
+    State.mClickMarker = World.FindActor("Click Move Target")
+    if State.mClickMarker then
+        State.mClickLabel = assert(State.mClickMarker:GetComponentByClass("UBillboardTextComponent"), "The click target needs a text label.")
+        Input.SetMouseCursorVisible(true)
+    end
     State.mSpawn = Actor:GetActorTransform()
     assert(Actor:EnableCapsuleController(), "The third person character needs a capsule controller.")
 
@@ -244,15 +321,18 @@ end
 
 function Tick(DeltaTime)
     local Step = Clamp(DeltaTime, 0, 0.05)
-    local MouseX, MouseY = Input.GetMouseDelta()
-    State.mYaw = WrapAngle(State.mYaw + MouseX * Settings.LookSensitivity)
-    State.mPitch = Clamp(State.mPitch - MouseY * Settings.LookSensitivity, -1.15, 0.9)
+    if not State.mClickMarker or Input.IsDown(Key.MouseRight) then
+        local MouseX, MouseY = Input.GetMouseDelta()
+        State.mYaw = WrapAngle(State.mYaw + MouseX * Settings.LookSensitivity)
+        State.mPitch = Clamp(State.mPitch - MouseY * Settings.LookSensitivity, -1.15, 0.9)
+    end
     State.mBusyAge = State.mBusyAge + Step
 
     if Input.WasPressed(Key.Backspace) then
         ResetPlayer()
     end
 
+    UpdateClickDestination()
     UpdateControls()
 
     if State.mBusyAge > 0.12 and State.mBusy == "Action" and State.mMesh:IsAnimGraphPlayerFinished("Action Player") then
