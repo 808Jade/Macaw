@@ -6,6 +6,7 @@
 
 #include "Editor/FEditorViewport.h"
 #include "Core/FilePath.h"
+#include "Engine/FGameViewportClient.h"
 #include "Engine/FSceneViewport.h"
 #include "Engine/FRenderTarget.h"
 #include "ViewportToolbar.h"
@@ -128,13 +129,13 @@ namespace Editor {
      * @brief PIE 연결 상태에 따라 현재 사용할 뷰포트 클라이언트를 반환합니다.
      */
     Engine::FViewportClient* Editor::FEditorViewport::GetActiveClient() {
-        return mPlayClient != nullptr ? mPlayClient : &mClient;
+        return mPlayClient != nullptr ? static_cast<Engine::FViewportClient*>(mPlayClient) : &mClient;
     }
 
     /**
      * @brief PIE에 사용할 클라이언트를 연결하거나 해제하고 입력 캡처를 초기화합니다.
      */
-    void Editor::FEditorViewport::SetPlayClient(Engine::FViewportClient* Client) {
+    void Editor::FEditorViewport::SetPlayClient(Engine::FGameViewportClient* Client) {
         SetPlayInputCaptured(false);
         mClient.GetGizmo().Cancel();
         mMouseCaptured = false;
@@ -154,6 +155,16 @@ namespace Editor {
         return mPlayInputCaptured;
     }
 
+    void Editor::FEditorViewport::ProcessPlayInput(Engine::FGameViewportClient& Client, const Core::FInput& Input, float DeltaTime) const {
+        FVector2 Origin{mImageOrigin};
+        if ((ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) != 0) {
+            const ImVec2 MainOrigin{ImGui::GetMainViewport()->Pos};
+            Origin -= FVector2{MainOrigin.x, MainOrigin.y};
+        }
+
+        Client.ProcessInput(Input, DeltaTime, mViewport != nullptr ? mViewport->GetSize() : FVector2{}, Origin, mImageSize);
+    }
+
     void FEditorViewport::CapturePlayInput() {
         mPlayInputPending = true;
     }
@@ -170,7 +181,14 @@ namespace Editor {
     }
 
     void FEditorViewport::SetPlayInputCaptured(bool Captured) {
-        mPlayInputCaptured = Captured && mImageSize.x > 0.0f && mImageSize.y > 0.0f && mCapturePlayInput && mCapturePlayInput(mImageOrigin, mImageSize);
+        mPlayInputCaptured = Captured && mImageSize.x > 0.0f && mImageSize.y > 0.0f;
+        if (mPlayInputCaptured && mPlayClient != nullptr && mPlayClient->IsMouseCursorVisible()) {
+            if (mReleasePlayInput) {
+                mReleasePlayInput();
+            }
+            return;
+        }
+        mPlayInputCaptured = mPlayInputCaptured && mCapturePlayInput && mCapturePlayInput(mImageOrigin, mImageSize);
 
         if (!mPlayInputCaptured && mReleasePlayInput) {
             mReleasePlayInput();

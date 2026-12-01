@@ -8,12 +8,14 @@
 
 #include "Core/FPathTracker.h"
 #include "Core/Input.h"
+#include "Core/Math/FRay.h"
 #include "CoreUObject/TObjectRef.h"
 #include "Engine/AActor.h"
 #include "Engine/Collision/FHitResult.h"
 #include "Script/FLuaVM.h"
 
 #include <map>
+#include <optional>
 #include <vector>
 
 namespace Engine {
@@ -207,8 +209,9 @@ namespace Engine {
         /**
          * @brief 이번 프레임에 Lua Input 바인딩이 읽을 입력을 지정합니다.
          * @param[in] Input 복사해 둘 이번 프레임 입력입니다.
+         * @param[in] MouseClickRay 복사해 둘 이번 프레임의 클릭 광선입니다.
          */
-        void SetFrameInput(const Core::FInput& Input);
+        void SetFrameInput(const Core::FInput& Input, const FRay* MouseClickRay);
 
         /**
          * @brief Lua Input 바인딩이 읽는 입력을 비워 입력이 없는 상태로 만듭니다.
@@ -265,6 +268,7 @@ namespace Engine {
          * @brief Lua Input 바인딩이 읽는 이번 프레임 입력입니다.
          */
         Core::FInput mFrameInput{};
+        std::optional<FRay> mMouseClickRay{};
 
         /**
          * @brief 모든 스크립트가 공유하는 Lua 상태입니다.

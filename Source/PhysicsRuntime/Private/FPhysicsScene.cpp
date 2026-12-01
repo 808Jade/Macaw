@@ -13,6 +13,7 @@
 #include "PhysicsRuntime/PhysicsStats.h"
 #include "Core/Log/Log.h"
 #include "Core/Literals/UnitLiterals.h"
+#include "Core/Math/FRay.h"
 
 #include <algorithm>
 #include <cmath>
@@ -400,11 +401,11 @@ namespace PhysicsRuntime {
 
     namespace {
 
-        // 구 쓸기에서 Block 응답 형상만 받고 제외 조건에 맞는 바디는 거릅니다.
-        class FSphereSweepFilter final : public physx::PxQueryFilterCallback {
+        class FBlockingBodyQueryFilter final : public physx::PxQueryFilterCallback {
         public:
-            explicit FSphereSweepFilter(const PhysicsRuntime::FIgnoreBodyPredicate& ShouldIgnore)
-                : mShouldIgnore{ShouldIgnore} {
+            FBlockingBodyQueryFilter(const PhysicsRuntime::FIgnoreBodyPredicate& ShouldIgnore, physx::PxQueryHitType::Enum HitType)
+                : mShouldIgnore{ShouldIgnore}
+                , mHitType{HitType} {
             }
 
             physx::PxQueryHitType::Enum preFilter(const physx::PxFilterData&, const physx::PxShape* Shape, const physx::PxRigidActor* Actor, physx::PxHitFlags&) override {
@@ -418,8 +419,7 @@ namespace PhysicsRuntime {
                     return physx::PxQueryHitType::eNONE;
                 }
 
-                // 시작부터 겹친 형상을 직접 거르려고 막힘도 터치로 받아 가장 가까운 것을 고릅니다.
-                return static_cast<PhysicsRuntime::ECollisionResponse>(Shape->getQueryFilterData().word0) == PhysicsRuntime::ECollisionResponse::Block ? physx::PxQueryHitType::eTOUCH : physx::PxQueryHitType::eNONE;
+                return static_cast<PhysicsRuntime::ECollisionResponse>(Shape->getQueryFilterData().word0) == PhysicsRuntime::ECollisionResponse::Block ? mHitType : physx::PxQueryHitType::eNONE;
             }
 
             physx::PxQueryHitType::Enum postFilter(const physx::PxFilterData&, const physx::PxQueryHit&) override {
@@ -428,8 +428,31 @@ namespace PhysicsRuntime {
 
         private:
             const PhysicsRuntime::FIgnoreBodyPredicate& mShouldIgnore;
+            physx::PxQueryHitType::Enum mHitType;
         };
 
+    }
+
+    bool PhysicsRuntime::FPhysicsScene::Raycast(const FRay& Ray, Core::FLength MaxDistance, PhysicsRuntime::FBodySweepHit& OutHit, const PhysicsRuntime::FIgnoreBodyPredicate& ShouldIgnore) const {
+        FVector Direction{Ray.mDirection};
+        if (mScene == nullptr || !Ray.mOrigin.IsFinite() || !Direction.IsFinite() || !Direction.Normalize() || !MaxDistance.IsFinite() || MaxDistance <= 0_m) {
+            return false;
+        }
+
+        FBlockingBodyQueryFilter Callback{ShouldIgnore, physx::PxQueryHitType::eBLOCK};
+        const physx::PxQueryFilterData Filter{physx::PxQueryFlag::eSTATIC | physx::PxQueryFlag::eDYNAMIC | physx::PxQueryFlag::ePREFILTER};
+        physx::PxRaycastBuffer Buffer{};
+        if (!mScene->raycast(PhysicsRuntime::ToPxVec3(Ray.mOrigin), PhysicsRuntime::ToPxVec3(Direction), MaxDistance.GetBase(), Buffer, physx::PxHitFlag::eDEFAULT, Filter, &Callback) || !Buffer.hasBlock) {
+            return false;
+        }
+
+        const physx::PxRaycastHit& Hit{Buffer.block};
+        OutHit = {};
+        OutHit.mBody = PhysicsRuntime::FBodyInstance::FromPxActor(*Hit.actor);
+        OutHit.mDistance = Core::FLength::FromBase(Hit.distance);
+        OutHit.mImpactPoint = PhysicsRuntime::ToFVector(Hit.position);
+        OutHit.mImpactNormal = PhysicsRuntime::ToFVector(Hit.normal);
+        return true;
     }
 
     bool PhysicsRuntime::FPhysicsScene::SweepSphere(const FVector& Start, const FVector& Delta, Core::FLength Radius, PhysicsRuntime::FBodySweepHit& OutHit, const PhysicsRuntime::FIgnoreBodyPredicate& ShouldIgnore) const {
@@ -446,7 +469,8 @@ namespace PhysicsRuntime {
         const Core::FScopedStatTimer StatTimer{PhysicsRuntime::PhysicsStats::SweepQueryTime};
         PhysicsRuntime::PhysicsStats::SweepQueries.Add();
 
-        FSphereSweepFilter Callback{ShouldIgnore};
+        // 시작부터 겹친 형상을 거른 뒤 가장 가까운 결과를 고르기 위해 터치로 받습니다.
+        FBlockingBodyQueryFilter Callback{ShouldIgnore, physx::PxQueryHitType::eTOUCH};
         const physx::PxQueryFilterData Filter{physx::PxQueryFlag::eSTATIC | physx::PxQueryFlag::eDYNAMIC | physx::PxQueryFlag::ePREFILTER | physx::PxQueryFlag::eNO_BLOCK};
         const physx::PxTransform Pose{PhysicsRuntime::ToPxVec3(Start)};
         const physx::PxVec3 Direction{PhysicsRuntime::ToPxVec3(Delta / Length)};

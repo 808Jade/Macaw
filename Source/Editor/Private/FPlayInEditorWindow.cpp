@@ -144,7 +144,7 @@ namespace Editor {
         return mPlatform.IsRunning() && !mCloseRequested;
     }
 
-    bool FPlayInEditorWindow::IsInputCaptured() {
+    bool FPlayInEditorWindow::IsInputCaptured(bool MouseCursorVisible) {
         const Core::FInput& Input{mPlatform.GetInput()};
 
         if (!Input.IsFocused() || (Input.IsDown(Core::EKey::Shift) && Input.WasPressed(Core::EKey::F1))) {
@@ -153,7 +153,7 @@ namespace Editor {
             mInputCaptured = true;
         }
 
-        if (mInputCaptured) {
+        if (mInputCaptured && !MouseCursorVisible) {
             const RECT Bounds{0, 0, static_cast<LONG>(mPlatform.GetWidth()), static_cast<LONG>(mPlatform.GetHeight())};
             mInputCaptured = mPlatform.CaptureMouse(Bounds);
         } else {
@@ -165,6 +165,10 @@ namespace Editor {
 
     Core::FInput& FPlayInEditorWindow::GetInput() {
         return mPlatform.GetInput();
+    }
+
+    FVector2 FPlayInEditorWindow::GetClientSize() const {
+        return {static_cast<float>(mPlatform.GetWidth()), static_cast<float>(mPlatform.GetHeight())};
     }
 
     void FPlayInEditorWindow::ReleaseInput() {

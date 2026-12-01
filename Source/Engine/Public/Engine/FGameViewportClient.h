@@ -48,6 +48,17 @@ namespace Engine {
          */
         bool CalcSceneView(const FVector2& Size, Engine::FSceneView& View) const;
 
+        /**
+         * @brief 게임 뷰포트 안의 픽셀 좌표를 월드 공간 광선으로 역투영합니다.
+         * @param[in] Position 뷰포트 좌상단 기준 픽셀 좌표입니다.
+         * @param[in] Size 뷰포트의 가로·세로 픽셀 크기입니다.
+         * @param[out] Ray 성공 시 계산한 광선입니다.
+         * @return 좌표가 뷰포트 안에 있고 역투영에 성공하면 true입니다.
+         */
+        bool Deproject(const FVector2& Position, const FVector2& Size, FRay& Ray) const;
+
+        bool IsMouseCursorVisible() const;
+
         /** @brief 이 게임 뷰포트의 피사계 심도 표시 플래그를 설정합니다. */
         void SetDepthOfFieldShowFlag(bool Enabled);
         void SetPhysicsBodiesView(bool Enabled, float LineThickness);
@@ -56,8 +67,11 @@ namespace Engine {
          * @brief 게임 뷰포트가 연결된 월드에 프레임 입력을 전달합니다.
          * @param[in] Input 키·마우스 상태를 조회할 공통 입력입니다.
          * @param[in] DeltaTime 프레임에서 진행할 초 단위 시간입니다.
+         * @param[in] Size 렌더 타깃의 픽셀 크기입니다.
+         * @param[in] ImageOrigin 입력 좌표계에서 뷰포트 이미지의 좌상단입니다.
+         * @param[in] ImageSize 화면에 표시되는 뷰포트 이미지의 크기입니다.
          */
-        void ProcessInput(const Core::FInput& Input, float DeltaTime);
+        void ProcessInput(const Core::FInput& Input, float DeltaTime, const FVector2& Size, const FVector2& ImageOrigin, const FVector2& ImageSize);
 
         /**
          * @brief 뷰포트 또는 패널의 현재 내용을 그립니다.

@@ -21,6 +21,8 @@
 #include <unordered_set>
 #include <utility>
 
+struct FRay;
+
 namespace PhysicsRuntime {
 
     class FPhysicsRuntime;
@@ -135,12 +137,15 @@ namespace PhysicsRuntime {
          */
         const Core::TArray<PhysicsRuntime::FPhysicsContact>& GetContacts() const;
 
+        /** @brief 지정한 거리 안에서 광선과 처음 만나는 Block 형상을 찾습니다. */
+        bool Raycast(const FRay& Ray, Core::FLength MaxDistance, PhysicsRuntime::FBodySweepHit& OutHit, const PhysicsRuntime::FIgnoreBodyPredicate& ShouldIgnore = {}) const;
+
         /**
          * @brief 구를 이동 경로로 쓸어 Block 응답 형상 중 처음 막힌 지점을 찾습니다.
          * @details 시작부터 겹친 형상은 법선을 믿을 수 없으므로 결과에서 뺍니다.
          * @param[in] Start 구 중심의 시작 위치(m)입니다.
          * @param[in] Delta 이동 벡터(m)입니다.
-         * @param[in] Radius 구 반지름(m)이며 0이면 광선으로 쏩니다.
+         * @param[in] Radius 구 반지름(m)이며 최소 0.0001m를 적용합니다.
          * @param[out] OutHit 처음 막힌 지점의 정보입니다.
          * @param[in] ShouldIgnore true를 반환한 바디를 제외하며, 비어 있으면 쓰지 않습니다.
          * @return 막힌 지점이 있으면 true입니다.

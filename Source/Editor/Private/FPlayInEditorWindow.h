@@ -72,7 +72,7 @@ namespace Editor {
          * @brief PIE 창의 입력 캡처 상태를 갱신하고 조회합니다.
          * @return 게임 입력이 캡처되어 있으면 true입니다.
          */
-        bool IsInputCaptured();
+        bool IsInputCaptured(bool MouseCursorVisible);
 
         /**
          * @brief 게임의 마우스 캡처를 해제하고 입력 전달 상태를 정리합니다.
@@ -84,6 +84,9 @@ namespace Editor {
          * @return 창의 입력 상태 참조입니다.
          */
         Core::FInput& GetInput();
+
+        /** @brief 별도 PIE 창의 클라이언트 영역 크기입니다. */
+        FVector2 GetClientSize() const;
 
     private:
         /**
