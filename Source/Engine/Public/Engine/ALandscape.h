@@ -8,6 +8,8 @@
 
 #include "Asset/FHeightmap.h"
 #include "Core/Literals/QuantityTypes.h"
+#include "Core/Math/FTransform.h"
+#include "Core/Math/FVector.h"
 #include "Core/ReflectionMacros.h"
 #include "Core/Types.h"
 #include "Engine/AActor.h"
@@ -284,7 +286,68 @@ namespace Engine {
          */
         const Asset::FHeightmap* GetHeightmap();
 
+        /**
+         * @brief 월드 위치 바로 아래(또는 위) 지형 표면의 월드 Z 높이를 구합니다.
+         * @details 언리얼 ALandscapeProxy::GetHeightAtLocation에 대응합니다. 언리얼은 충돌 레이캐스트로 구하지만,
+         *          여기서는 월드 위치가 들어 있는 쿼드의 네 정점 높이를 bilinear 보간합니다.
+         *          쿼드 안에서는 렌더 메시·물리 하이트필드의 두 삼각형 평면과 조금 다를 수 있으므로, 발 위치처럼 충돌과 정확히 맞아야 하는 곳은 물리 레이캐스트를 사용합니다.
+         *          언리얼 지형과 같이 액터가 Z축으로만 회전한다고 가정하며, 기울어진 지형에서는 로컬 Z 방향으로 구한 값입니다.
+         * @param[in] WorldLocation 높이를 구할 월드 위치이며 Z는 사용하지 않습니다.
+         * @param[out] OutHeight 성공하면 지형 표면의 월드 Z 높이를 받습니다.
+         * @return LandscapeComponent가 있고 하이트맵을 읽었으며 위치가 지형 범위 안이면 true입니다.
+         */
+        bool GetHeightAtLocation(const FVector& WorldLocation, float& OutHeight);
+
+        /**
+         * @brief 월드 위치 아래 지형 표면의 월드 법선을 구합니다.
+         * @details 위치가 들어 있는 쿼드의 네 정점 법선(중앙 차분 법선)을 bilinear 보간한 뒤 월드 방향으로 바꿉니다.
+         *          비균등 스케일에서도 표면에 수직이 되도록 법선 대신 두 접선을 변환해 외적합니다.
+         *          경사 판정은 이 법선의 Z 성분(경사각의 코사인)과 걸을 수 있는 경사 기준을 비교하면 됩니다.
+         * @param[in] WorldLocation 법선을 구할 월드 위치이며 Z는 사용하지 않습니다.
+         * @param[out] OutNormal 성공하면 단위 길이의 월드 법선을 받습니다.
+         * @return LandscapeComponent가 있고 하이트맵을 읽었으며 위치가 지형 범위 안이면 true입니다.
+         */
+        bool GetNormalAtLocation(const FVector& WorldLocation, FVector& OutNormal);
+
+        /**
+         * @brief 모든 LandscapeComponent의 LOD 0 메시를 정점이 겹치지 않는 하나의 월드 공간 삼각형 목록으로 내보냅니다.
+         * @details 언리얼 내비게이션이 지형 충돌에서 모으는 지오메트리에 대응하며, NavMesh 빌드 입력으로 사용합니다.
+         *          정점은 지형 전체 격자의 행 우선 순서((ComponentSizeQuads × ComponentCountX + 1) × (ComponentSizeQuads × ComponentCountY + 1)개)이고,
+         *          컴포넌트 경계 정점은 한 번만 들어갑니다. 쿼드 분할 방향과 삼각형 감김 순서는 렌더 메시와 같습니다.
+         *          좌표는 Z-up 월드 좌표이므로 Y-up 라이브러리에 넘길 때는 받는 쪽에서 축을 바꿉니다.
+         * @param[out] OutVertices 성공하면 월드 정점 위치를 받습니다.
+         * @param[out] OutIndices 성공하면 삼각형마다 정점 번호 3개를 받습니다.
+         * @return LandscapeComponent가 있고 하이트맵을 읽었으면 true입니다.
+         */
+        bool GetLOD0Mesh(Core::TArray<FVector>& OutVertices, Core::TArray<Uint32>& OutIndices);
+
     private:
+        /**
+         * @brief 높이·법선 질의에 쓸 쿼드와 쿼드 안의 보간 비율을 구합니다.
+         * @param[in] WorldLocation 질의할 월드 위치입니다.
+         * @param[out] OutHeightmap 성공하면 지형의 하이트맵을 받습니다.
+         * @param[out] OutVertexX 성공하면 쿼드의 첫 정점 X 좌표를 받습니다.
+         * @param[out] OutVertexY 성공하면 쿼드의 첫 정점 Y 좌표를 받습니다.
+         * @param[out] OutAlphaX 성공하면 쿼드 안의 X 보간 비율(0~1)을 받습니다.
+         * @param[out] OutAlphaY 성공하면 쿼드 안의 Y 보간 비율(0~1)을 받습니다.
+         * @return LandscapeComponent가 있고 하이트맵을 읽었으며 위치가 지형 범위 안이면 true입니다.
+         */
+        bool FindQueryQuad(const FVector& WorldLocation, const Asset::FHeightmap*& OutHeightmap, Uint32& OutVertexX, Uint32& OutVertexY, float& OutAlphaX, float& OutAlphaY);
+
+        /**
+         * @brief 하이트맵을 지형 가운데에 두는 정점→하이트맵 픽셀 오프셋을 구합니다.
+         * @details ULandscapeComponent가 메시를 만들 때와 같은 LandscapeDataAccess::GetCenteredOffset 규칙입니다.
+         * @param[in] Heightmap 지형의 하이트맵입니다.
+         * @param[out] OutOffsetX X 하이트맵 오프셋을 받습니다.
+         * @param[out] OutOffsetY Y 하이트맵 오프셋을 받습니다.
+         */
+        void GetHeightmapOffsets(const Asset::FHeightmap& Heightmap, Int32& OutOffsetX, Int32& OutOffsetY) const;
+
+        /**
+         * @brief 지형 로컬 공간을 월드 공간으로 바꾸는 루트 컴포넌트의 변환을 반환합니다.
+         * @return 루트 컴포넌트의 월드 변환이며, 루트가 없으면 항등 변환입니다.
+         */
+        FTransform GetLandscapeTransform() const;
         /**
          * @brief 지형 컴포넌트의 렌더 프록시를 다시 만들어 바뀐 LOD 설정을 렌더러에 전달합니다.
          */

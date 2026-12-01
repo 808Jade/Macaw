@@ -17,7 +17,9 @@
 #include "Engine/Component/USceneComponent.h"
 #include "Engine/UWorld.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <string>
 #include <utility>
 
@@ -525,6 +527,178 @@ namespace Engine {
                 Component->ResolveMesh();
             }
         }
+    }
+
+    /**
+     * @brief 월드 위치 바로 아래(또는 위) 지형 표면의 월드 Z 높이를 구합니다.
+     */
+    bool Engine::ALandscape::GetHeightAtLocation(const FVector& WorldLocation, float& OutHeight) {
+        const Asset::FHeightmap* Heightmap{};
+        Uint32 VertexX{};
+        Uint32 VertexY{};
+        float AlphaX{};
+        float AlphaY{};
+
+        if (!FindQueryQuad(WorldLocation, Heightmap, VertexX, VertexY, AlphaX, AlphaY)) {
+            return false;
+        }
+
+        Int32 OffsetX{};
+        Int32 OffsetY{};
+        GetHeightmapOffsets(*Heightmap, OffsetX, OffsetY);
+
+        const auto GetHeight{[&](Uint32 X, Uint32 Y) {
+            return Asset::LandscapeDataAccess::GetLocalHeight(Asset::LandscapeDataAccess::GetHeightValue(*Heightmap, OffsetX, OffsetY, X, Y), mMaxHeight);
+        }};
+
+        // 위쪽 변과 아래쪽 변을 X로 보간한 뒤 두 값을 Y로 보간합니다.
+        const float Top{std::lerp(GetHeight(VertexX, VertexY), GetHeight(VertexX + 1, VertexY), AlphaX)};
+        const float Bottom{std::lerp(GetHeight(VertexX, VertexY + 1), GetHeight(VertexX + 1, VertexY + 1), AlphaX)};
+        const float Spacing{mCellSize.GetBase()};
+        const FVector LocalSurface{(static_cast<float>(VertexX) + AlphaX) * Spacing, (static_cast<float>(VertexY) + AlphaY) * Spacing, std::lerp(Top, Bottom, AlphaY)};
+
+        OutHeight = GetLandscapeTransform().TransformPosition(LocalSurface).z;
+
+        return true;
+    }
+
+    /**
+     * @brief 월드 위치 아래 지형 표면의 월드 법선을 구합니다.
+     */
+    bool Engine::ALandscape::GetNormalAtLocation(const FVector& WorldLocation, FVector& OutNormal) {
+        const Asset::FHeightmap* Heightmap{};
+        Uint32 VertexX{};
+        Uint32 VertexY{};
+        float AlphaX{};
+        float AlphaY{};
+
+        if (!FindQueryQuad(WorldLocation, Heightmap, VertexX, VertexY, AlphaX, AlphaY)) {
+            return false;
+        }
+
+        Int32 OffsetX{};
+        Int32 OffsetY{};
+        GetHeightmapOffsets(*Heightmap, OffsetX, OffsetY);
+
+        const auto GetNormal{[&](Uint32 X, Uint32 Y) {
+            return Asset::LandscapeDataAccess::GetLocalNormal(*Heightmap, mCellSize, mMaxHeight, OffsetX, OffsetY, X, Y);
+        }};
+
+        const FVector Normal{GetNormal(VertexX, VertexY) * ((1.0f - AlphaX) * (1.0f - AlphaY)) + GetNormal(VertexX + 1, VertexY) * (AlphaX * (1.0f - AlphaY)) + GetNormal(VertexX, VertexY + 1) * ((1.0f - AlphaX) * AlphaY) + GetNormal(VertexX + 1, VertexY + 1) * (AlphaX * AlphaY)};
+
+        // 정점 법선은 모두 (-dh/dx, -dh/dy, 1) 방향이라 Z가 양수이므로, 보간한 법선에서 로컬 기울기를 되돌립니다.
+        const float SlopeX{-Normal.x / Normal.z};
+        const float SlopeY{-Normal.y / Normal.z};
+
+        // 법선을 그대로 변환하면 비균등 스케일에서 표면과 수직이 깨지므로, 두 접선을 월드로 변환해 외적합니다.
+        const FTransform Transform{GetLandscapeTransform()};
+        const FVector TangentX{Transform.TransformVector(FVector{1.0f, 0.0f, SlopeX})};
+        const FVector TangentY{Transform.TransformVector(FVector{0.0f, 1.0f, SlopeY})};
+
+        OutNormal = TangentX.Cross(TangentY).Normalized();
+
+        return true;
+    }
+
+    /**
+     * @brief 모든 LandscapeComponent의 LOD 0 메시를 정점이 겹치지 않는 하나의 월드 공간 삼각형 목록으로 내보냅니다.
+     */
+    bool Engine::ALandscape::GetLOD0Mesh(Core::TArray<FVector>& OutVertices, Core::TArray<Uint32>& OutIndices) {
+        const Asset::FHeightmap* Heightmap{HasLandscapeComponents() ? GetHeightmap() : nullptr};
+
+        if (Heightmap == nullptr) {
+            return false;
+        }
+
+        Int32 OffsetX{};
+        Int32 OffsetY{};
+        GetHeightmapOffsets(*Heightmap, OffsetX, OffsetY);
+
+        const Uint32 SizeQuadsX{GetComponentSizeQuads() * mComponentCountX};
+        const Uint32 SizeQuadsY{GetComponentSizeQuads() * mComponentCountY};
+        const Uint32 SizeVertsX{SizeQuadsX + 1};
+        const Uint32 SizeVertsY{SizeQuadsY + 1};
+        const FTransform Transform{GetLandscapeTransform()};
+
+        Core::TArray<FVector> Vertices{};
+        Core::TArray<Uint32> Indices{};
+
+        Vertices.reserve(static_cast<std::size_t>(SizeVertsX) * SizeVertsY);
+        Indices.reserve(static_cast<std::size_t>(SizeQuadsX) * SizeQuadsY * 6);
+
+        // 컴포넌트 메시도 지형 전체 정점 좌표로 높이를 읽으므로, 전체 격자를 한 번에 돌면 경계 정점이 한 번만 들어갑니다.
+        for (Uint32 Y{}; Y < SizeVertsY; ++Y) {
+            for (Uint32 X{}; X < SizeVertsX; ++X) {
+                Vertices.push_back(Transform.TransformPosition(Asset::LandscapeDataAccess::GetLocalVertex(*Heightmap, mCellSize, mMaxHeight, OffsetX, OffsetY, X, Y)));
+            }
+        }
+
+        for (Uint32 QuadY{}; QuadY < SizeQuadsY; ++QuadY) {
+            for (Uint32 QuadX{}; QuadX < SizeQuadsX; ++QuadX) {
+                const Uint32 TopLeft{QuadY * SizeVertsX + QuadX};
+                const Uint32 TopRight{TopLeft + 1};
+                const Uint32 BottomLeft{TopLeft + SizeVertsX};
+                const Uint32 BottomRight{BottomLeft + 1};
+
+                // 렌더 메시(FLandscapeMeshBuilder::AppendLODIndices)와 같은 대각선 분할·감김 순서입니다.
+                Indices.insert(Indices.end(), {TopLeft, TopRight, BottomRight, TopLeft, BottomRight, BottomLeft});
+            }
+        }
+
+        OutVertices = std::move(Vertices);
+        OutIndices = std::move(Indices);
+
+        return true;
+    }
+
+    /**
+     * @brief 높이·법선 질의에 쓸 쿼드와 쿼드 안의 보간 비율을 구합니다.
+     */
+    bool Engine::ALandscape::FindQueryQuad(const FVector& WorldLocation, const Asset::FHeightmap*& OutHeightmap, Uint32& OutVertexX, Uint32& OutVertexY, float& OutAlphaX, float& OutAlphaY) {
+        const Asset::FHeightmap* Heightmap{HasLandscapeComponents() ? GetHeightmap() : nullptr};
+
+        if (Heightmap == nullptr) {
+            return false;
+        }
+
+        const FVector Local{GetLandscapeTransform().InverseTransformPosition(WorldLocation)};
+        const float Spacing{mCellSize.GetBase()};
+        const float GridX{Local.x / Spacing};
+        const float GridY{Local.y / Spacing};
+        const Uint32 SizeQuadsX{GetComponentSizeQuads() * mComponentCountX};
+        const Uint32 SizeQuadsY{GetComponentSizeQuads() * mComponentCountY};
+
+        // 비교를 부정형으로 써서 NaN 위치도 범위 밖으로 걸러냅니다.
+        if (!(GridX >= 0.0f && GridX <= static_cast<float>(SizeQuadsX) && GridY >= 0.0f && GridY <= static_cast<float>(SizeQuadsY))) {
+            return false;
+        }
+
+        // 마지막 정점 위의 위치는 마지막 쿼드의 끝(비율 1)으로 봅니다.
+        OutVertexX = std::min(static_cast<Uint32>(GridX), SizeQuadsX - 1);
+        OutVertexY = std::min(static_cast<Uint32>(GridY), SizeQuadsY - 1);
+        OutAlphaX = GridX - static_cast<float>(OutVertexX);
+        OutAlphaY = GridY - static_cast<float>(OutVertexY);
+        OutHeightmap = Heightmap;
+
+        return true;
+    }
+
+    /**
+     * @brief 하이트맵을 지형 가운데에 두는 정점→하이트맵 픽셀 오프셋을 구합니다.
+     */
+    void Engine::ALandscape::GetHeightmapOffsets(const Asset::FHeightmap& Heightmap, Int32& OutOffsetX, Int32& OutOffsetY) const {
+        OutOffsetX = Asset::LandscapeDataAccess::GetCenteredOffset(Heightmap.GetWidth(), GetComponentSizeQuads() * mComponentCountX);
+        OutOffsetY = Asset::LandscapeDataAccess::GetCenteredOffset(Heightmap.GetHeight(), GetComponentSizeQuads() * mComponentCountY);
+    }
+
+    /**
+     * @brief 지형 로컬 공간을 월드 공간으로 바꾸는 루트 컴포넌트의 변환을 반환합니다.
+     */
+    FTransform Engine::ALandscape::GetLandscapeTransform() const {
+        const Engine::USceneComponent* Root{GetRootComponent()};
+
+        // LandscapeComponent는 루트와 같은 월드 변환을 따라가며, 정점에는 SectionBase 오프셋까지 들어 있습니다.
+        return Root != nullptr ? Root->GetTransform() : FTransform{};
     }
 
 }
