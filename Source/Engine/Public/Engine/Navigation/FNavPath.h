@@ -62,6 +62,11 @@ namespace Engine {
          * @brief 출발점부터 차례로 놓인 경로점이며 Complete와 Partial에서만 채웁니다.
          */
         Core::TArray<FVector> mPoints{};
+
+        /**
+         * @brief Partial이 길이 없어서가 아니라 탐색 한도 때문일 수 있으면 true입니다.
+         */
+        bool mSearchLimitReached{};
     };
 
 }

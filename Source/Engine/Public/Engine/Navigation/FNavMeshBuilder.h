@@ -14,14 +14,14 @@
 namespace Engine {
 
     /**
-     * @brief 형상 전체를 타일 하나의 내비메시로 빌드합니다.
+     * @brief 형상을 타일 하나의 내비메시로 빌드합니다.
      * @ingroup Engine
      */
     class FNavMeshBuilder {
     public:
         /**
          * @brief 걸을 수 있는 면을 골라 내비메시를 만듭니다.
-         * @param Geometry 엔진 좌표(Z-up)의 삼각형 형상입니다.
+         * @param Geometry 엔진 좌표(Z-up)의 삼각형 형상입니다. 영역이 있으면 그 안쪽에만 폴리곤을 만듭니다.
          * @param Settings 캐릭터 크기와 복셀 정밀도입니다.
          * @param NavMesh 결과를 받습니다.
          * @param Error 실패한 단계와 이유입니다.

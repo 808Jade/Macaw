@@ -9,6 +9,8 @@
 #include "Asset/FMeshData.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/AActor.h"
+#include "Engine/ANavMeshBoundsVolume.h"
+#include "Engine/Component/UBoxComponent.h"
 #include "Engine/Component/ULandscapeComponent.h"
 #include "Engine/Component/UStaticMeshComponent.h"
 #include "Engine/ULevel.h"
@@ -19,7 +21,7 @@
 namespace Engine {
 
     /**
-     * @brief 영속 레벨의 고정된 충돌 스태틱 메시와 지형을 모읍니다.
+     * @brief 영속 레벨의 고정된 충돌 스태틱 메시와 지형, 내비메시 영역을 모읍니다.
      */
     Engine::FNavGeometry Engine::FNavGeometryCollector::Collect(const Engine::UWorld& World) {
         Engine::FNavGeometry Geometry{};
@@ -32,6 +34,12 @@ namespace Engine {
         for (const auto& Actor : Level->GetActors()) {
             if (Actor == nullptr) {
                 continue;
+            }
+
+            if (const auto* Volume{CoreUObject::Cast<Engine::ANavMeshBoundsVolume>(Actor.get())}) {
+                if (const Engine::UBoxComponent* Box{Volume->GetBoxComponent()}) {
+                    Geometry.mBounds.push_back(Box->GetWorldBounds());
+                }
             }
 
             for (const auto& Component : Actor->GetComponents()) {

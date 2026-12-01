@@ -572,7 +572,7 @@ namespace Editor {
             }
 
             std::ostringstream Text{};
-            Text << std::fixed << std::setprecision(2) << (mNavPath.mStatus == Engine::ENavPathStatus::Complete ? "navpath: " : "navpath: destination unreachable, partial path ") << Length << " m, " << mNavPath.mPoints.size() << " points. " << Describe(Start) << " -> " << Describe(End);
+            Text << std::fixed << std::setprecision(2) << (mNavPath.mStatus == Engine::ENavPathStatus::Complete ? "navpath: " : mNavPath.mSearchLimitReached ? "navpath: search limit reached, partial path " : "navpath: destination unreachable, partial path ") << Length << " m, " << mNavPath.mPoints.size() << " points. " << Describe(Start) << " -> " << Describe(End);
             AddLog(Text.str());
         } else {
             AddLog("navpath: path query failed.");

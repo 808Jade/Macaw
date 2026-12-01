@@ -69,9 +69,10 @@ namespace Engine {
          * @param Data dtAlloc으로 할당한 데이터이며, 성공 여부와 관계없이 소유권을 가져갑니다.
          * @param DataSize 데이터의 바이트 크기입니다.
          * @param Error 실패한 이유입니다.
+         * @param MaxSearchNodes 길찾기 한 번이 방문할 수 있는 노드 수입니다. 0이면 폴리곤 수에 맞춥니다.
          * @return 성공하면 true입니다. 실패하면 기존 내비메시를 유지합니다.
          */
-        bool SetTileData(unsigned char* Data, int DataSize, Core::FString& Error);
+        bool SetTileData(unsigned char* Data, int DataSize, Core::FString& Error, Uint32 MaxSearchNodes = 0);
 
         /**
          * @brief 내비메시가 있는지 반환합니다.
@@ -103,6 +104,7 @@ namespace Engine {
          * @param Start 엔진 좌표의 출발 발 위치입니다.
          * @param End 엔진 좌표의 도착 발 위치입니다.
          * @return 상태와 경로점입니다. 도착점에 닿지 못하면 Partial과 가장 가까운 곳까지의 경로입니다.
+         * @note 질의 객체와 작업 공간을 재사용하므로 같은 객체를 여러 스레드에서 동시에 호출할 수 없습니다.
          */
         Engine::FNavPath FindPath(const FVector& Start, const FVector& End) const;
 
@@ -117,11 +119,21 @@ namespace Engine {
             void operator()(dtNavMesh* NavMesh) const;
         };
 
+        /**
+         * @brief 내비메시 크기에 맞춰 한 번 만들어 두는 질의 객체와 작업 공간입니다.
+         */
+        struct FQueryContext;
+
     private:
         /**
          * @brief 소유한 Detour 내비메시입니다.
          */
         std::unique_ptr<dtNavMesh, FDeleter> mNavMesh{};
+
+        /**
+         * @brief mNavMesh를 가리키는 길찾기 작업 공간이며, 내비메시와 함께 교체합니다.
+         */
+        std::unique_ptr<FQueryContext> mQueryContext;
     };
 
 }

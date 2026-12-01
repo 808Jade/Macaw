@@ -408,7 +408,8 @@ namespace Engine {
         Engine::AActor* FindActor(const Core::FString& Name) const;
 
         /**
-         * @brief 현재 고정 형상으로 내비메시를 빌드합니다.
+         * @brief 현재 고정 형상으로 내비메시 영역 볼륨 안쪽의 내비메시를 빌드합니다.
+         * @details 영속 레벨에 ANavMeshBoundsVolume이 없으면 빌드하지 않고 실패합니다.
          * @param[out] Error 실패한 이유입니다.
          * @param[out] TriangleCount 수집한 삼각형 수를 받으며 필요 없으면 nullptr입니다.
          * @return 성공하면 true입니다. 실패하면 기존 내비메시를 유지합니다.
@@ -632,6 +633,11 @@ namespace Engine {
          * @brief 자동 빌드가 실패해 FindPath에서 다시 시도하지 않는 상태입니다.
          */
         bool mNavMeshBuildFailed{};
+
+        /**
+         * @brief 현재 내비메시에서 탐색 한도 경고를 이미 남겼는지 나타냅니다.
+         */
+        bool mNavMeshSearchLimitWarned{};
 
         /**
          * @brief 아직 고정 스텝으로 진행하지 않은 물리 시간(초)입니다.

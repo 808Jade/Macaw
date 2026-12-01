@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "Core/Types.h"
 #include "Core/Literals/QuantityTypes.h"
 #include "Core/Literals/UnitLiterals.h"
 
@@ -46,6 +47,12 @@ namespace Engine {
          * @brief 걸을 수 있는 최대 경사입니다.
          */
         Core::FAngle mAgentMaxSlope{Core::Literals::operator""_deg(45.0L)};
+
+        /**
+         * @brief 길찾기 한 번이 방문할 수 있는 노드 수입니다.
+         * @details 0이면 폴리곤 수에 맞춰 노드 부족으로 경로가 끊기지 않게 합니다. 길이 없을 때의 비용이나 메모리를 제한할 게임만 지정합니다.
+         */
+        Uint32 mMaxSearchNodes{};
     };
 
 }

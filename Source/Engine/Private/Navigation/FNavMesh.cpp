@@ -13,6 +13,7 @@
 #include <recastnavigation/DetourNavMeshQuery.h>
 #include <recastnavigation/DetourStatus.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -39,6 +40,16 @@ namespace Engine {
                 dtFreeNavMeshQuery(Query);
             }
         };
+
+        /**
+         * @brief 폴리곤이 아주 적어도 확보하는 탐색 노드 수입니다. Detour의 노드 해시는 너무 작은 값을 다루지 못합니다.
+         */
+        constexpr Uint32 MinimumSearchNodes{64};
+
+        /**
+         * @brief Detour의 노드 번호가 16비트라 넘을 수 없는 탐색 노드 수입니다.
+         */
+        constexpr Uint32 MaximumSearchNodes{65535};
 
         /**
          * @brief 발 위치를 허용 거리 안의 가장 가까운 폴리곤에 붙입니다.
@@ -110,6 +121,26 @@ namespace Engine {
     }
 
     /**
+     * @brief 내비메시 크기에 맞춰 한 번 만들어 두는 질의 객체와 작업 공간입니다.
+     */
+    struct Engine::FNavMesh::FQueryContext {
+        /**
+         * @brief 노드 풀을 가진 Detour 질의 객체입니다.
+         */
+        std::unique_ptr<dtNavMeshQuery, FQueryDeleter> mQuery{};
+
+        /**
+         * @brief 찾은 폴리곤 통로를 받는 공간입니다.
+         */
+        Core::TArray<dtPolyRef> mPolygons{};
+
+        /**
+         * @brief 꺾이는 점의 좌표를 받는 공간이며 점마다 세 칸입니다.
+         */
+        Core::TArray<float> mPoints{};
+    };
+
+    /**
      * @brief Detour 할당자로 내비메시를 해제합니다.
      */
     void Engine::FNavMesh::FDeleter::operator()(dtNavMesh* NavMesh) const {
@@ -139,7 +170,7 @@ namespace Engine {
     /**
      * @brief 타일 데이터로 내비메시를 교체합니다.
      */
-    bool Engine::FNavMesh::SetTileData(unsigned char* Data, int DataSize, Core::FString& Error) {
+    bool Engine::FNavMesh::SetTileData(unsigned char* Data, int DataSize, Core::FString& Error, Uint32 MaxSearchNodes) {
         std::unique_ptr<dtNavMesh, FDeleter> NavMesh{dtAllocNavMesh()};
 
         // DT_TILE_FREE_DATA로 초기화에 성공한 뒤에는 내비메시가 데이터를 해제합니다.
@@ -150,7 +181,24 @@ namespace Engine {
             return false;
         }
 
+        const Uint32 PolygonCount{static_cast<Uint32>(static_cast<const dtNavMesh&>(*NavMesh).getTile(0)->header->polyCount)};
+        // 타일이 하나면 폴리곤마다 노드를 하나만 쓰므로, 폴리곤 수만큼 두면 노드가 모자라 경로가 끊기지 않습니다.
+        const Uint32 NodeCount{std::clamp(MaxSearchNodes != 0 ? MaxSearchNodes : PolygonCount, MinimumSearchNodes, MaximumSearchNodes)};
+        auto Context{std::make_unique<FQueryContext>()};
+        Context->mQuery.reset(dtAllocNavMeshQuery());
+
+        if (Context->mQuery == nullptr || dtStatusFailed(Context->mQuery->init(NavMesh.get(), static_cast<int>(NodeCount)))) {
+            Error = "Detour could not initialize the path query";
+
+            return false;
+        }
+
+        // 통로는 폴리곤을 반복하지 않고, 꺾이는 점은 통로의 경계마다 많아야 두 개로 잡습니다.
+        Context->mPolygons.resize(PolygonCount);
+        Context->mPoints.resize((static_cast<std::size_t>(PolygonCount) * 2 + 2) * 3);
+
         mNavMesh = std::move(NavMesh);
+        mQueryContext = std::move(Context);
 
         return true;
     }
@@ -260,24 +308,19 @@ namespace Engine {
      * @brief 폴리곤 통로를 찾은 뒤 그 안의 꺾이는 점을 구합니다.
      */
     Engine::FNavPath Engine::FNavMesh::FindPath(const FVector& Start, const FVector& End) const {
-        constexpr int MaxNodes{2048};
-        constexpr int MaxPolygons{512};
-        constexpr int MaxPoints{1024};
-
         Engine::FNavPath Path{};
 
-        if (mNavMesh == nullptr) {
+        if (mNavMesh == nullptr || mQueryContext == nullptr) {
             return Path;
         }
 
         Path.mStatus = Engine::ENavPathStatus::Failed;
 
-        const std::unique_ptr<dtNavMeshQuery, FQueryDeleter> Query{dtAllocNavMeshQuery()};
-
-        if (Query == nullptr || dtStatusFailed(Query->init(mNavMesh.get(), MaxNodes))) {
-            return Path;
-        }
-
+        dtNavMeshQuery* Query{mQueryContext->mQuery.get()};
+        Core::TArray<dtPolyRef>& Polygons{mQueryContext->mPolygons};
+        Core::TArray<float>& Points{mQueryContext->mPoints};
+        const int MaxPolygons{static_cast<int>(Polygons.size())};
+        const int MaxPoints{static_cast<int>(Points.size() / 3)};
         dtQueryFilter Filter{};
         Filter.setIncludeFlags(WalkableFlag);
         Filter.setExcludeFlags(0);
@@ -299,10 +342,10 @@ namespace Engine {
             return Path;
         }
 
-        dtPolyRef Polygons[MaxPolygons]{};
         int PolygonCount{};
+        const dtStatus SearchStatus{Query->findPath(StartPolygon, EndPolygon, StartPoint, EndPoint, &Filter, Polygons.data(), &PolygonCount, MaxPolygons)};
 
-        if (dtStatusFailed(Query->findPath(StartPolygon, EndPolygon, StartPoint, EndPoint, &Filter, Polygons, &PolygonCount, MaxPolygons)) || PolygonCount <= 0) {
+        if (dtStatusFailed(SearchStatus) || PolygonCount <= 0) {
             return Path;
         }
 
@@ -319,10 +362,9 @@ namespace Engine {
             dtVcopy(EndPoint, Clamped);
         }
 
-        float Points[MaxPoints * 3]{};
         int PointCount{};
         // 모든 폴리곤 경계에서 점을 받아야 경사로와 계단에서 선이 지면 높이를 따라갑니다.
-        const dtStatus Status{Query->findStraightPath(StartPoint, EndPoint, Polygons, PolygonCount, Points, nullptr, nullptr, &PointCount, MaxPoints, DT_STRAIGHTPATH_ALL_CROSSINGS)};
+        const dtStatus Status{Query->findStraightPath(StartPoint, EndPoint, Polygons.data(), PolygonCount, Points.data(), nullptr, nullptr, &PointCount, MaxPoints, DT_STRAIGHTPATH_ALL_CROSSINGS)};
 
         if (dtStatusFailed(Status) || PointCount <= 0) {
             return Path;
@@ -333,6 +375,8 @@ namespace Engine {
         }
 
         Path.mStatus = Reached && !dtStatusDetail(Status, DT_BUFFER_TOO_SMALL) ? Engine::ENavPathStatus::Complete : Engine::ENavPathStatus::Partial;
+        // 길이 없는 것과 한도 때문에 덜 찾은 것은 둘 다 Partial이므로 구별해 알립니다.
+        Path.mSearchLimitReached = Path.mStatus == Engine::ENavPathStatus::Partial && (dtStatusDetail(SearchStatus, DT_OUT_OF_NODES) || dtStatusDetail(SearchStatus, DT_BUFFER_TOO_SMALL) || dtStatusDetail(Status, DT_BUFFER_TOO_SMALL));
 
         return Path;
     }

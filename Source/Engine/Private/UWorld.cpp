@@ -640,6 +640,15 @@ namespace Engine {
             *TriangleCount = Geometry.mIndices.size() / 3;
         }
 
+        mNavMeshSearchLimitWarned = false;
+
+        // 어디를 빌드할지는 레벨이 정합니다. 빌더는 영역이 없으면 전체를 만들므로 여기서 막습니다.
+        if (Geometry.mBounds.empty()) {
+            Error = "There is no navigation bounds volume in the level";
+
+            return false;
+        }
+
         return Engine::FNavMeshBuilder::Build(Geometry, Engine::FNavMeshBuildSettings{}, mNavMesh, Error);
     }
 
@@ -666,7 +675,15 @@ namespace Engine {
             }
         }
 
-        return mNavMesh.FindPath(Start, End);
+        Engine::FNavPath Path{mNavMesh.FindPath(Start, End)};
+
+        // 추종 스크립트가 반복해서 묻기 때문에 내비메시마다 한 번만 알립니다.
+        if (Path.mSearchLimitReached && !mNavMeshSearchLimitWarned) {
+            mNavMeshSearchLimitWarned = true;
+            MACAW_LOG(LogWorld, Warning, "A path was cut short by the navigation search limit ({} polygons).", mNavMesh.GetPolygonCount());
+        }
+
+        return Path;
     }
 
     /**

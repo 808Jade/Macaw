@@ -7,6 +7,7 @@
 #pragma once
 
 #include "Core/Types.h"
+#include "Core/Math/FBox.h"
 #include "Core/Math/FVector.h"
 
 namespace Engine {
@@ -26,6 +27,11 @@ namespace Engine {
          * @brief 삼각형마다 세 개씩인 정점 인덱스입니다.
          */
         Core::TArray<Uint32> mIndices{};
+
+        /**
+         * @brief 내비메시를 만들 월드 영역입니다. 비어 있으면 형상 전체를 빌드합니다.
+         */
+        Core::TArray<FBox> mBounds{};
     };
 
 }
