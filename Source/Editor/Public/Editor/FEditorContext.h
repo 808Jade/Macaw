@@ -369,7 +369,8 @@ namespace Editor {
 
         /**
          * @brief 선택 컴포넌트 또는 선택 액터들의 루트 변환 대상을 수집합니다.
-         * @return 대상 객체들의 세대 핸들을 담은 배열입니다.
+         * @details LandscapeComponent가 선택되면 이동할 수 없도록 대상을 비웁니다.
+         * @return 대상 객체들의 세대 핸들을 담은 배열이며, LandscapeComponent 선택 시 비어 있습니다.
          */
         Core::TArray<CoreUObject::TObjectRef<Engine::USceneComponent>> GetTransformTargets() const;
 
