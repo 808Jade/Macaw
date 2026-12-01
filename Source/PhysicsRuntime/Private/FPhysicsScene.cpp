@@ -12,9 +12,13 @@
 #include "PhysicsRuntime/PhysicsConversion.h"
 #include "PhysicsRuntime/PhysicsStats.h"
 #include "Core/Log/Log.h"
+#include "Core/Literals/UnitLiterals.h"
+#include "Core/Math/FRay.h"
 
 #include <algorithm>
 #include <cmath>
+
+using namespace Core::Literals;
 
 namespace PhysicsRuntime {
 
@@ -157,6 +161,7 @@ namespace PhysicsRuntime {
         mContacts.clear();
         mDisabledPairs.clear();
         mVehicleManager.reset();
+        mControllerManager.reset();
         mScene.reset();
         mRuntime = nullptr;
     }
@@ -170,6 +175,41 @@ namespace PhysicsRuntime {
 
     PhysicsRuntime::FVehicleManager* PhysicsRuntime::FPhysicsScene::GetVehicleManager() const {
         return mVehicleManager.get();
+    }
+
+    physx::PxControllerManager* PhysicsRuntime::FPhysicsScene::GetOrCreateControllerManager() {
+        if (mControllerManager == nullptr && mScene != nullptr) {
+            mControllerManager.reset(PxCreateControllerManager(*mScene));
+        }
+
+        return mControllerManager.get();
+    }
+
+    physx::PxCapsuleController* PhysicsRuntime::FPhysicsScene::CreateCapsuleController(const FVector& Center, Core::FLength Radius, Core::FLength HalfHeight) {
+        if (mRuntime == nullptr || !Center.IsFinite() || !Radius.IsFinite() || !HalfHeight.IsFinite()) {
+            return nullptr;
+        }
+
+        physx::PxCapsuleControllerDesc Desc{};
+        Desc.position = physx::PxExtendedVec3{Center.x, Center.y, Center.z};
+        Desc.upDirection = physx::PxVec3{0.0f, 0.0f, 1.0f};
+        Desc.radius = Radius.GetBase();
+        Desc.height = 2.0f * (HalfHeight - Radius).GetBase();
+        Desc.contactOffset = 0.02f;
+        // PhysX의 단차 판정은 지면에서 contactOffset만큼 떠 있는 캡슐 밑면을 기준으로 한다.
+        // 경계 높이에서 부동소수점 오차로 막히지 않도록 미세한 여유를 둔다.
+        constexpr Core::FLength StepHeightTolerance{0.00001_m};
+        Desc.stepOffset = (0.35_m + StepHeightTolerance).GetBase() - Desc.contactOffset;
+        Desc.climbingMode = physx::PxCapsuleClimbingMode::eCONSTRAINED;
+        Desc.slopeLimit = std::cos((45_deg).GetBase());
+        Desc.nonWalkableMode = physx::PxControllerNonWalkableMode::ePREVENT_CLIMBING_AND_FORCE_SLIDING;
+        Desc.material = mRuntime->GetDefaultMaterial();
+        if (!Desc.isValid()) {
+            return nullptr;
+        }
+
+        physx::PxControllerManager* Manager{GetOrCreateControllerManager()};
+        return Manager != nullptr ? static_cast<physx::PxCapsuleController*>(Manager->createController(Desc)) : nullptr;
     }
 
     /**
@@ -361,11 +401,11 @@ namespace PhysicsRuntime {
 
     namespace {
 
-        // 구 쓸기에서 Block 응답 형상만 받고 제외 조건에 맞는 바디는 거릅니다.
-        class FSphereSweepFilter final : public physx::PxQueryFilterCallback {
+        class FBlockingBodyQueryFilter final : public physx::PxQueryFilterCallback {
         public:
-            explicit FSphereSweepFilter(const PhysicsRuntime::FIgnoreBodyPredicate& ShouldIgnore)
-                : mShouldIgnore{ShouldIgnore} {
+            FBlockingBodyQueryFilter(const PhysicsRuntime::FIgnoreBodyPredicate& ShouldIgnore, physx::PxQueryHitType::Enum HitType)
+                : mShouldIgnore{ShouldIgnore}
+                , mHitType{HitType} {
             }
 
             physx::PxQueryHitType::Enum preFilter(const physx::PxFilterData&, const physx::PxShape* Shape, const physx::PxRigidActor* Actor, physx::PxHitFlags&) override {
@@ -379,8 +419,7 @@ namespace PhysicsRuntime {
                     return physx::PxQueryHitType::eNONE;
                 }
 
-                // 시작부터 겹친 형상을 직접 거르려고 막힘도 터치로 받아 가장 가까운 것을 고릅니다.
-                return static_cast<PhysicsRuntime::ECollisionResponse>(Shape->getQueryFilterData().word0) == PhysicsRuntime::ECollisionResponse::Block ? physx::PxQueryHitType::eTOUCH : physx::PxQueryHitType::eNONE;
+                return static_cast<PhysicsRuntime::ECollisionResponse>(Shape->getQueryFilterData().word0) == PhysicsRuntime::ECollisionResponse::Block ? mHitType : physx::PxQueryHitType::eNONE;
             }
 
             physx::PxQueryHitType::Enum postFilter(const physx::PxFilterData&, const physx::PxQueryHit&) override {
@@ -389,8 +428,31 @@ namespace PhysicsRuntime {
 
         private:
             const PhysicsRuntime::FIgnoreBodyPredicate& mShouldIgnore;
+            physx::PxQueryHitType::Enum mHitType;
         };
 
+    }
+
+    bool PhysicsRuntime::FPhysicsScene::Raycast(const FRay& Ray, Core::FLength MaxDistance, PhysicsRuntime::FBodySweepHit& OutHit, const PhysicsRuntime::FIgnoreBodyPredicate& ShouldIgnore) const {
+        FVector Direction{Ray.mDirection};
+        if (mScene == nullptr || !Ray.mOrigin.IsFinite() || !Direction.IsFinite() || !Direction.Normalize() || !MaxDistance.IsFinite() || MaxDistance <= 0_m) {
+            return false;
+        }
+
+        FBlockingBodyQueryFilter Callback{ShouldIgnore, physx::PxQueryHitType::eBLOCK};
+        const physx::PxQueryFilterData Filter{physx::PxQueryFlag::eSTATIC | physx::PxQueryFlag::eDYNAMIC | physx::PxQueryFlag::ePREFILTER};
+        physx::PxRaycastBuffer Buffer{};
+        if (!mScene->raycast(PhysicsRuntime::ToPxVec3(Ray.mOrigin), PhysicsRuntime::ToPxVec3(Direction), MaxDistance.GetBase(), Buffer, physx::PxHitFlag::eDEFAULT, Filter, &Callback) || !Buffer.hasBlock) {
+            return false;
+        }
+
+        const physx::PxRaycastHit& Hit{Buffer.block};
+        OutHit = {};
+        OutHit.mBody = PhysicsRuntime::FBodyInstance::FromPxActor(*Hit.actor);
+        OutHit.mDistance = Core::FLength::FromBase(Hit.distance);
+        OutHit.mImpactPoint = PhysicsRuntime::ToFVector(Hit.position);
+        OutHit.mImpactNormal = PhysicsRuntime::ToFVector(Hit.normal);
+        return true;
     }
 
     bool PhysicsRuntime::FPhysicsScene::SweepSphere(const FVector& Start, const FVector& Delta, Core::FLength Radius, PhysicsRuntime::FBodySweepHit& OutHit, const PhysicsRuntime::FIgnoreBodyPredicate& ShouldIgnore) const {
@@ -407,7 +469,8 @@ namespace PhysicsRuntime {
         const Core::FScopedStatTimer StatTimer{PhysicsRuntime::PhysicsStats::SweepQueryTime};
         PhysicsRuntime::PhysicsStats::SweepQueries.Add();
 
-        FSphereSweepFilter Callback{ShouldIgnore};
+        // 시작부터 겹친 형상을 거른 뒤 가장 가까운 결과를 고르기 위해 터치로 받습니다.
+        FBlockingBodyQueryFilter Callback{ShouldIgnore, physx::PxQueryHitType::eTOUCH};
         const physx::PxQueryFilterData Filter{physx::PxQueryFlag::eSTATIC | physx::PxQueryFlag::eDYNAMIC | physx::PxQueryFlag::ePREFILTER | physx::PxQueryFlag::eNO_BLOCK};
         const physx::PxTransform Pose{PhysicsRuntime::ToPxVec3(Start)};
         const physx::PxVec3 Direction{PhysicsRuntime::ToPxVec3(Delta / Length)};

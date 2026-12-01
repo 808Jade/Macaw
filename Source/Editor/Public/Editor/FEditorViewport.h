@@ -13,6 +13,7 @@
 #include <functional>
 
 namespace Engine {
+    class FGameViewportClient;
     class FSceneViewport;
     class FRenderTarget;
 }
@@ -139,13 +140,16 @@ namespace Editor {
          * @brief PIE에 사용할 클라이언트를 연결하거나 해제하고 입력 캡처를 초기화합니다.
          * @param[in] Client 입력과 그리기를 처리할 클라이언트의 비소유 주소입니다.
          */
-        void SetPlayClient(Engine::FViewportClient* Client);
+        void SetPlayClient(Engine::FGameViewportClient* Client);
 
         /**
          * @brief PIE 뷰포트가 마우스와 키보드 입력을 캡처했는지 반환합니다.
          * @return 검사 조건을 만족하면 true, 그렇지 않으면 false입니다.
          */
         bool IsPlayInputCaptured() const;
+
+        /** @brief 에디터 안의 게임 이미지 좌표계를 사용해 PIE 입력을 전달합니다. */
+        void ProcessPlayInput(Engine::FGameViewportClient& Client, const Core::FInput& Input, float DeltaTime) const;
 
         /**
          * @brief 뷰포트의 게임 입력 캡처를 요청합니다.
@@ -197,7 +201,7 @@ namespace Editor {
         /**
          * @brief PIE 중 입력과 뷰를 제공하는 클라이언트의 비소유 주소입니다.
          */
-        Engine::FViewportClient* mPlayClient{};
+        Engine::FGameViewportClient* mPlayClient{};
 
         /**
          * @brief PIE 뷰포트가 입력 캡처를 소유하는지 나타냅니다.

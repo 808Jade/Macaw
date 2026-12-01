@@ -8,6 +8,7 @@
 
 #include "Core/ReflectionMacros.h"
 #include "Core/Types.h"
+#include "RenderCore/TIndexBuffer.h"
 
 namespace Asset {
     class UMaterial;
@@ -95,6 +96,12 @@ namespace Renderer {
          * @brief 천 섹션이면 입자 버퍼를 찾을 천 에셋 번호이고, 아니면 InvalidIndex입니다.
          */
         Index_t mClothAssetIndex{InvalidIndex};
+
+        /**
+         * @brief LandscapeComponent 드로면 메시 인덱스 버퍼 대신 묶을 LOD 인덱스 버퍼의 비소유 주소이고, 아니면 nullptr입니다.
+         * @details FLandscapeSharedBuffers가 소유하는 공유 LOD 버퍼나 경계 잇기 변형 버퍼이며, 값이 있으면 mFirstIndex·mIndexCount는 이 버퍼 안의 구간입니다.
+         */
+        const RenderCore::TIndexBuffer<Uint32>* mLandscapeIndexBuffer{};
     };
 
 }

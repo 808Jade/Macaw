@@ -7,7 +7,9 @@
 #pragma once
 
 #include "Core/ReflectionMacros.h"
+#include "Asset/FLandscapeMeshBuilder.h"
 #include "Asset/FMeshData.h"
+#include "Core/GuidHash.h"
 #include "Engine/FSceneInterface.h"
 #include "Engine/FRenderTarget.h"
 #include "Engine/FSceneViewFamily.h"
@@ -55,6 +57,7 @@ namespace Renderer {
     struct FEditorMeshConstants;
     struct FSplatConstants;
     class FMeshPass;
+    class FLandscapeSharedBuffers;
     class FShadowDepthPass;
     class FOpaqueMeshPass;
     class FTranslucencyMeshPass;
@@ -313,6 +316,39 @@ namespace Renderer {
          * @brief FTranslucencyMeshPass에서 내부 연결 또는 저장 상태에 접근하도록 허용합니다.
          */
         friend class FTranslucencyMeshPass;
+
+        /**
+         * @brief FMeshPass가 LandscapeComponent의 공유 인덱스 버퍼와 이번 뷰의 LOD를 조회하도록 허용합니다.
+         */
+        friend class FMeshPass;
+
+        /**
+         * @brief 서브섹션 구성에 맞는 공유 LOD 인덱스 버퍼를 반환하며, 처음 요청하면 만듭니다.
+         * @param SubsectionSizeQuads 서브섹션 한 변의 쿼드 수입니다.
+         * @param NumSubsections 컴포넌트 한 축의 서브섹션 수입니다.
+         * @return 공유 버퍼의 비소유 주소이며, 만들 수 없으면 nullptr입니다.
+         */
+        Renderer::FLandscapeSharedBuffers* GetLandscapeSharedBuffers(Uint32 SubsectionSizeQuads, Uint32 NumSubsections);
+
+        /**
+         * @brief LandscapeComponent LOD 보기에서 LOD 색으로 칠할 unlit 머티리얼을 반환하며, 처음 요청하면 만듭니다.
+         * @details 언리얼 랜드스케이프 LOD 보기(GetColorForLod)와 같이 LODColorationColors의 LOD 번호 색을 쓰며,
+         *          ForcedLOD가 아니면 0.2배로 어둡게 칠합니다. LOD 7보다 큰 번호는 LOD 7의 색입니다.
+         * @param LOD 이번 뷰에서 고른 LandscapeComponent의 LOD입니다.
+         * @param Forced ForcedLOD로 고른 LOD이면 true입니다.
+         * @return 머티리얼의 비소유 주소이며, 만들 수 없으면 nullptr입니다.
+         */
+        Asset::UMaterial* GetLandscapeLODMaterial(Uint32 LOD, bool Forced);
+
+        /**
+         * @brief 이번 뷰에서 모든 LandscapeComponent의 LOD와 네 변의 LOD를 구해 mLandscapeLODs에 넣습니다.
+         * @details 언리얼 FLandscapeRenderSystem::ComputeSectionsLODForView처럼 뷰마다 한 번 계산하고, 모든 메시 패스(그림자 맵 포함)가 같은 표를 씁니다.
+         *          먼저 ForcedLOD → FreezeLOD → 화면 크기 순으로 컴포넌트 LOD를 고르고(컬링된 컴포넌트 포함), 다음으로 같은 지형의
+         *          -X·+X·-Y·+Y 이웃 LOD를 찾아 변의 LOD = max(내 LOD, 이웃 LOD)로 정합니다. 이웃이 없거나 StitchEdges가 꺼져 있으면 내 LOD입니다.
+         * @param[in] Scene LandscapeComponent 프리미티브를 가진 렌더 장면입니다.
+         * @param[in] View LOD를 고를 카메라 뷰입니다.
+         */
+        void UpdateLandscapeLODs(const Renderer::FScene& Scene, const Engine::FSceneView& View);
 
         /**
          * @brief 코드·패스·인스턴싱·스키닝 조합의 GPU 셰이더 인스턴스를 조회합니다.
@@ -676,6 +712,32 @@ namespace Renderer {
          * @brief 메시 인스턴스의 객체 상수를 업로드하는 인스턴스 버퍼입니다.
          */
         RenderCore::TInstanceBuffer<Renderer::FMeshInstanceData> mMeshInstanceBuffer{};
+
+        /**
+         * @brief FLandscapeSharedBuffers::MakeKey 키별 공유 LOD 인덱스 버퍼입니다. 만들지 못한 키는 nullptr로 남겨 다시 시도하지 않습니다.
+         * @details 언리얼 FLandscapeComponentSceneProxy::SharedBuffersMap에 대응합니다.
+         */
+        Core::TMap<Uint64, std::unique_ptr<Renderer::FLandscapeSharedBuffers>> mLandscapeSharedBuffers{};
+
+        /**
+         * @brief FreezeLOD가 켜진 LandscapeComponent마다 고정한 LOD입니다. 키는 프리미티브 식별자이며 FreezeLOD를 끄면 지웁니다.
+         */
+        Core::TMap<Core::FGuid, Uint32, Core::FGuidHash> mFrozenLandscapeLODs{};
+
+        /**
+         * @brief 이번 뷰에서 LandscapeComponent마다 고른 LOD와 네 변의 LOD입니다. 키는 프리미티브 식별자이며 UpdateLandscapeLODs가 뷰마다 다시 채웁니다.
+         */
+        Core::TMap<Core::FGuid, Asset::FLandscapeComponentLOD, Core::FGuidHash> mLandscapeLODs{};
+
+        /**
+         * @brief LandscapeComponent LOD 보기의 LOD 색 머티리얼입니다. 앞 8개는 0.2배로 어둡게 칠한 색, 뒤 8개는 ForcedLOD용 원래 색입니다.
+         */
+        Core::TStaticArray<std::unique_ptr<Asset::UMaterial>, 16> mLandscapeLODMaterials{};
+
+        /**
+         * @brief 이번 뷰가 Landscape LOD 표시 모드인지 나타냅니다. 이 모드는 Lit으로 그리면서 LandscapeComponent만 LOD 색 머티리얼로 바꿉니다.
+         */
+        bool mLandscapeLODView{};
 
         /**
          * @brief 래스터라이저 상태입니다.

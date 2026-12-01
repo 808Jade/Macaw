@@ -32,7 +32,9 @@
 #include "Engine/AActor.h"
 #include "Engine/AStaticMeshActor.h"
 #include "Engine/ACameraActor.h"
+#include "Engine/ALandscape.h"
 #include "Engine/ALevelSequenceActor.h"
+#include "Editor/FNewLandscapeSettings.h"
 #include "Engine/Component/UCameraComponent.h"
 #include "Engine/EPrimitiveType.h"
 #include "Engine/Component/UActorComponent.h"
@@ -2227,6 +2229,13 @@ namespace Editor {
             return nullptr;
         }
 
+        // 언리얼과 같이 지형은 바로 만들지 않고, 새 랜드스케이프 창에서 하이트맵과 구성을 정한 뒤 CreateLandscape로 만듭니다.
+        if (Preset == "ALandscape" && mNewLandscapeOpener) {
+            mNewLandscapeOpener(Placement);
+
+            return nullptr;
+        }
+
         FSceneEditScope Edit{*this};
         FOperationScope Scope{&mChangingState};
         Engine::UWorld* World{GetWorld()};
@@ -2259,6 +2268,63 @@ namespace Editor {
         }
 
         CompleteActorSpawn(Actor, "Placed ");
+
+        return Actor;
+    }
+
+    /**
+     * @brief 새 랜드스케이프 창을 여는 콜백을 설정합니다.
+     */
+    void Editor::FEditorContext::SetNewLandscapeOpener(std::function<void(const FTransform&)> Opener) {
+        mNewLandscapeOpener = std::move(Opener);
+    }
+
+    /**
+     * @brief 편집 뷰포트에 매 프레임 보조 선분을 더할 콜백을 설정합니다.
+     */
+    void Editor::FEditorContext::SetViewportOverlayDrawer(std::function<void(Engine::FPrimitiveDrawInterface&, float)> Drawer) {
+        mViewportOverlayDrawer = std::move(Drawer);
+    }
+
+    /**
+     * @brief 설정한 뷰포트 보조 그리기 콜백을 호출합니다.
+     */
+    void Editor::FEditorContext::DrawViewportOverlays(Engine::FPrimitiveDrawInterface& DrawInterface, float Thickness) const {
+        if (mViewportOverlayDrawer) {
+            mViewportOverlayDrawer(DrawInterface, Thickness);
+        }
+    }
+
+    /**
+     * @brief 새 랜드스케이프 설정으로 지형 액터와 지형 컴포넌트를 만들고 선택과 장면 변경 상태를 갱신합니다.
+     */
+    Engine::ALandscape* Editor::FEditorContext::CreateLandscape(const Editor::FNewLandscapeSettings& Settings) {
+        if (!CanModifyScene() || !Settings.mTransform.IsValid() || Settings.mHeightmapPath.empty()) {
+            return nullptr;
+        }
+
+        FSceneEditScope Edit{*this};
+        FOperationScope Scope{&mChangingState};
+        Engine::UWorld* World{GetWorld()};
+        auto* Actor{CoreUObject::Cast<Engine::ALandscape>(World->SpawnActor(Engine::ALandscape::StaticClass()))};
+
+        if (Actor == nullptr || !ApplySpawnPlacement(Actor, Settings.mTransform)) {
+            AddLog("Cannot create the landscape actor");
+
+            return nullptr;
+        }
+
+        // 지형 컴포넌트를 만들기 전에 구성을 모두 정해야 컴포넌트가 처음 등록될 때 한 번만 메시를 만듭니다.
+        const bool Created{Actor->SetHeightmapPath(Settings.mHeightmapPath) && Actor->SetSubsectionSizeQuads(Settings.mSubsectionSizeQuads) && Actor->SetNumSubsections(Settings.mNumSubsections) && Actor->SetComponentCountX(Settings.mComponentCountX) && Actor->SetComponentCountY(Settings.mComponentCountY) && Actor->SetCellSize(Settings.mCellSize) && Actor->SetMaxHeight(Settings.mMaxHeight) && Actor->SetLandscapeMaterialPath(Settings.mMaterialPath) && Actor->GetHeightmap() != nullptr && Actor->CreateComponents()};
+
+        if (!Created) {
+            World->DestroyActor(CoreUObject::MakeObjectRef(Actor));
+            AddLog("Cannot create the landscape from '" + Settings.mHeightmapPath + "'");
+
+            return nullptr;
+        }
+
+        CompleteActorSpawn(Actor, "Created ");
 
         return Actor;
     }

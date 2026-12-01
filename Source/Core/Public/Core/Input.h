@@ -431,6 +431,9 @@ namespace Core {
          */
         FVector2 GetMousePosition(Core::EInputRoute Route = Core::EInputRoute::Application) const;
 
+        /** @brief 이번 프레임의 마지막 왼쪽 버튼 누름 위치를 반환합니다. 누름이 없으면 영벡터입니다. */
+        FVector2 GetMouseLeftPressPosition(Core::EInputRoute Route = Core::EInputRoute::Application) const;
+
         /**
          * @brief 요청한 입력 경로의 프레임 누적 마우스 이동량을 반환합니다.
          * @param[in] Route 조회할 애플리케이션·게임 입력 경로입니다.
@@ -497,6 +500,8 @@ namespace Core {
          * @brief 마지막 수신 마우스 좌표입니다.
          */
         FVector2 mMousePosition{};
+
+        FVector2 mMouseLeftPressPosition{};
 
         /**
          * @brief 이번 프레임의 누적 마우스 이동량입니다.

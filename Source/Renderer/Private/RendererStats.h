@@ -85,6 +85,21 @@ namespace Renderer {
          * @brief 모든 뷰에 제출한 스포트라이트 수를 측정하는 통계 항목입니다.
          */
         extern Core::FStat SpotLights;
+
+        /**
+         * @brief 카메라 뷰마다 장면에 있는 LandscapeComponent 수를 더한 통계 항목입니다.
+         */
+        extern Core::FStat LandscapeComponents;
+
+        /**
+         * @brief 카메라 뷰마다 프러스텀 컬링을 통과해 그린 LandscapeComponent 수를 더한 통계 항목입니다.
+         */
+        extern Core::FStat LandscapeDrawnComponents;
+
+        /**
+         * @brief 카메라 뷰마다 LandscapeComponent를 그린 드로 호출 수를 더한 통계 항목입니다.
+         */
+        extern Core::FStat LandscapeDrawCalls;
     }
 
 }

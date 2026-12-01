@@ -35,6 +35,7 @@ namespace Engine {
     class AStaticMeshActor;
     class ASkeletalMeshActor;
     class ACameraActor;
+    class ALandscape;
     class UCameraComponent;
     class UActorComponent;
     class USkeletalMeshComponent;
@@ -57,6 +58,7 @@ namespace RenderCore {
 namespace Editor {
 
     class FEditorViewport;
+    struct FNewLandscapeSettings;
 
     /**
      * @brief 명시적인 편집 월드와 선택을 소유하고 패널, 콘솔과 기즈모의 편집 요청을 처리합니다.
@@ -426,6 +428,35 @@ namespace Editor {
          * @return 월드가 소유한 새 액터의 비소유 주소이며 실패하면 nullptr입니다.
          */
         Engine::AActor* SpawnActorPreset(const Core::FString& Preset, const FTransform& Placement);
+
+        /**
+         * @brief 새 랜드스케이프 창을 여는 콜백을 설정합니다.
+         * @details 콜백이 있으면 ALandscape 프리셋은 바로 생성하지 않고 이 콜백으로 설정 창을 엽니다.
+         * @param[in] Opener 배치 변환을 받아 새 랜드스케이프 창을 여는 콜백이며 비어 있으면 해제합니다.
+         */
+        void SetNewLandscapeOpener(std::function<void(const FTransform&)> Opener);
+
+        /**
+         * @brief 새 랜드스케이프 설정으로 지형 액터와 지형 컴포넌트를 만들고 선택과 장면 변경 상태를 갱신합니다.
+         * @details 설정을 적용하거나 컴포넌트를 만들 수 없으면 생성한 액터를 제거합니다.
+         * @param[in] Settings 새 랜드스케이프 창에서 정한 배치와 지형 설정입니다.
+         * @return 월드가 소유한 새 지형 액터의 비소유 주소이며 실패하면 nullptr입니다.
+         */
+        Engine::ALandscape* CreateLandscape(const Editor::FNewLandscapeSettings& Settings);
+
+        /**
+         * @brief 편집 뷰포트에 매 프레임 보조 선분을 더할 콜백을 설정합니다.
+         * @details 새 랜드스케이프 창처럼 아직 월드에 없는 대상을 미리 보여 줄 때 사용합니다.
+         * @param[in] Drawer 그리기 인터페이스와 픽셀 단위 선 두께를 받는 콜백이며 비어 있으면 해제합니다.
+         */
+        void SetViewportOverlayDrawer(std::function<void(Engine::FPrimitiveDrawInterface&, float)> Drawer);
+
+        /**
+         * @brief 설정한 뷰포트 보조 그리기 콜백을 호출합니다.
+         * @param[in,out] DrawInterface 뷰포트의 이번 프레임 보조 선분 목록입니다.
+         * @param[in] Thickness 픽셀 단위 선 두께입니다.
+         */
+        void DrawViewportOverlays(Engine::FPrimitiveDrawInterface& DrawInterface, float Thickness) const;
 
         /**
          * @brief 편집 월드에 기본 카메라 액터를 생성합니다.
@@ -1184,6 +1215,16 @@ namespace Editor {
          * @brief 시퀀스 액터를 시퀀서에서 여는 함수입니다.
          */
         std::function<void(CoreUObject::TObjectRef<Engine::ALevelSequenceActor>)> mSequencerOpener{};
+
+        /**
+         * @brief 배치 변환을 받아 새 랜드스케이프 창을 여는 함수입니다.
+         */
+        std::function<void(const FTransform&)> mNewLandscapeOpener{};
+
+        /**
+         * @brief 편집 뷰포트에 매 프레임 보조 선분을 더하는 함수입니다.
+         */
+        std::function<void(Engine::FPrimitiveDrawInterface&, float)> mViewportOverlayDrawer{};
 
         /**
          * @brief 원근 편집 뷰포트가 대신 사용할 시퀀서 프리뷰 카메라의 핸들입니다.

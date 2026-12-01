@@ -1,6 +1,6 @@
 /**
  * @file FLandscapeMeshBuilder.h
- * @brief 하이트맵에서 지형의 CPU 메시 데이터를 만드는 생성기입니다.
+ * @brief 하이트맵에서 지형 컴포넌트 하나의 CPU 메시 데이터를 만드는 생성기입니다.
  * @ingroup Asset
  */
 
@@ -15,24 +15,127 @@ namespace Asset {
     class FHeightmap;
 
     /**
-     * @brief 하이트맵의 픽셀 하나를 정점 하나로 하는 격자 메시를 만듭니다.
+     * @brief 컴포넌트 하나를 그릴 LOD와 네 경계 변의 LOD입니다.
+     * @details 변의 LOD(EdgeLOD)는 언리얼과 같이 max(내 LOD, 그 변 이웃의 LOD)입니다. 변의 LOD가 내 LOD보다 크면
+     *          그 변의 경계 정점을 이웃의 거친 격자에 붙여 crack을 막습니다. 변 순서는 정점 좌표 기준 -X, +X, -Y, +Y입니다.
+     * @ingroup Asset
+     */
+    struct FLandscapeComponentLOD {
+    public:
+        /**
+         * @brief 정점 X 좌표가 0인 변의 번호입니다.
+         */
+        static constexpr Index_t EdgeMinX{0};
+
+        /**
+         * @brief 정점 X 좌표가 컴포넌트 크기인 변의 번호입니다.
+         */
+        static constexpr Index_t EdgeMaxX{1};
+
+        /**
+         * @brief 정점 Y 좌표가 0인 변의 번호입니다.
+         */
+        static constexpr Index_t EdgeMinY{2};
+
+        /**
+         * @brief 정점 Y 좌표가 컴포넌트 크기인 변의 번호입니다.
+         */
+        static constexpr Index_t EdgeMaxY{3};
+
+        /**
+         * @brief 컴포넌트 내부를 그리는 LOD입니다.
+         */
+        Uint32 mLOD{};
+
+        /**
+         * @brief 변마다 경계 정점을 붙일 LOD이며 mLOD 이상입니다.
+         */
+        Core::TStaticArray<Uint32, 4> mEdgeLODs{};
+
+        /**
+         * @brief 네 변이 모두 내부와 같은 LOD여서 경계를 바꿀 필요가 없는지 반환합니다.
+         * @return 모든 변의 LOD가 mLOD와 같으면 true입니다.
+         */
+        bool HasUniformEdges() const {
+            return mEdgeLODs[0] == mLOD && mEdgeLODs[1] == mLOD && mEdgeLODs[2] == mLOD && mEdgeLODs[3] == mLOD;
+        }
+
+        /**
+         * @brief 이 LOD 조합을 인덱스 변형 캐시의 키 하나로 묶습니다.
+         * @return LOD마다 4bit를 쓰는 키입니다.
+         */
+        Uint32 MakeKey() const {
+            return mLOD | (mEdgeLODs[0] << 4) | (mEdgeLODs[1] << 8) | (mEdgeLODs[2] << 12) | (mEdgeLODs[3] << 16);
+        }
+
+        /**
+         * @brief 네 변이 모두 같은 LOD인 조합을 만듭니다.
+         * @param LOD 내부와 네 변의 LOD입니다.
+         * @return 경계를 바꾸지 않는 LOD 조합입니다.
+         */
+        static FLandscapeComponentLOD MakeUniform(Uint32 LOD) {
+            return {LOD, {LOD, LOD, LOD, LOD}};
+        }
+    };
+
+    /**
+     * @brief 지형 컴포넌트 하나를 서브섹션 단위 격자 메시로 만듭니다.
      * @ingroup Asset
      */
     class FLandscapeMeshBuilder {
     public:
         /**
-         * @brief 하이트맵으로 위치·법선·탄젠트·UV·인덱스를 채웁니다.
-         * @details 메시는 로컬 원점을 XY 중심으로 하며 높이는 +Z 방향입니다. 이미지의 오른쪽은 +X, 아래쪽은 +Y입니다.
-         *          법선은 이웃 픽셀의 높이 차이로 계산하고, UV는 지형 전체를 0부터 1까지로 덮습니다.
+         * @brief 가장 큰 서브섹션(256쿼드)이 가지는 LOD 단계 수입니다.
+         * @details LOD마다 정점 간격이 2배가 되며, 서브섹션이 LandscapeDataAccess::MinSubsectionSizeQuads 쿼드가 될 때까지 내려갑니다. 256 → 128 → 64 → 32 → 16 → 8입니다.
+         */
+        static constexpr Uint32 MaxLODCount{6};
+
+        /**
+         * @brief 서브섹션 크기에 따른 LOD 단계 수를 반환합니다.
+         * @details 언리얼은 1쿼드까지 내려가지만, 여기서는 서브섹션 한 변이 LandscapeDataAccess::MinSubsectionSizeQuads 쿼드가 되는 LOD까지만 만듭니다.
+         * @param SubsectionSizeQuads LandscapeDataAccess::IsValidSubsectionSizeQuads를 만족하는 쿼드 수입니다.
+         * @return 64쿼드면 4(LOD 0~3)이며, 유효하지 않은 크기면 0입니다.
+         */
+        static Uint32 GetLODCount(Uint32 SubsectionSizeQuads);
+
+        /**
+         * @brief 컴포넌트 하나를 한 LOD로 그리는 삼각형 인덱스를 뒤에 덧붙입니다.
+         * @details Geo-mipmapping의 LOD L은 정점을 2^L 간격으로 건너뛰어 이은 격자입니다. 정점 배치는 BuildComponent와 같으므로
+         *          (서브섹션마다 (SubsectionSizeQuads + 1)² 정점, 행 우선) 모든 컴포넌트가 이 인덱스를 공유할 수 있습니다.
+         *          삼각형 순서는 LOD 0과 같은 TL·TR·BR / TL·BR·BL입니다.
+         *
+         *          변의 LOD가 내부 LOD보다 크면 그 변 위 정점의 변 방향 좌표를 2^EdgeLOD의 배수로 내려(floor) 이웃의 거친 정점에 붙입니다.
+         *          경계가 이웃과 같은 정점을 잇는 같은 직선이 되어 T-junction과 crack이 사라집니다. 정점이 변을 따라서만 움직이므로
+         *          삼각형이 뒤집히지 않으며, 두 인덱스가 같아져 면적이 0이 된 삼각형은 넣지 않습니다.
+         * @param SubsectionSizeQuads LandscapeDataAccess::IsValidSubsectionSizeQuads를 만족하는 쿼드 수입니다.
+         * @param NumSubsections 컴포넌트 한 축의 서브섹션 수이며 1 또는 2입니다.
+         * @param LOD 내부 LOD와 변의 LOD이며, 모두 GetLODCount보다 작고 변의 LOD는 내부 LOD 이상이어야 합니다.
+         * @param[in,out] Indices 인덱스를 덧붙일 배열입니다.
+         */
+        static void AppendLODIndices(Uint32 SubsectionSizeQuads, Uint32 NumSubsections, const Asset::FLandscapeComponentLOD& LOD, Core::TArray<Uint32>& Indices);
+
+        /**
+         * @brief 하이트맵의 지정한 컴포넌트 영역으로 위치·법선·탄젠트·UV·인덱스를 채웁니다.
+         * @details 서브섹션을 행 우선 순서로 이어 붙이며, 서브섹션마다 (SubsectionSizeQuads + 1)² 정점을 가집니다.
+         *          서브섹션 경계 정점은 양쪽에 중복됩니다. 모든 컴포넌트의 정점 배치가 같으므로 LOD 인덱스를 컴포넌트끼리 공유할 수 있습니다.
+         *
+         *          위치는 SectionBase 오프셋을 포함한 지형 로컬 좌표이므로 메시 경계 상자가 곧 컴포넌트의 경계 상자입니다.
+         *          위치·법선·UV 규칙은 LandscapeDataAccess를 따르고, 인덱스는 LOD 0 삼각형입니다.
          *          서브메시와 재질 슬롯은 비워 두며 UStaticMesh::SetMeshData가 기본값을 채웁니다.
-         * @param Heightmap 가로와 세로가 각각 2픽셀 이상인 높이 배열입니다.
+         * @param Heightmap 비어 있지 않은 하이트맵입니다.
          * @param CellSize 이웃한 정점 사이의 수평 간격이며 0보다 커야 합니다.
-         * @param MaxHeight 높이 값 65535에 대응하는 높이이며 0 이상이어야 합니다.
+         * @param MaxHeight 하이트맵 값 65535에 대응하는 높이이며 0 이상이어야 합니다.
+         * @param SubsectionSizeQuads 서브섹션 한 변의 쿼드 수이며 LandscapeDataAccess::IsValidSubsectionSizeQuads를 만족해야 합니다.
+         * @param NumSubsections 컴포넌트 한 축의 서브섹션 수이며 1 또는 2입니다.
+         * @param HeightmapOffsetX LandscapeDataAccess::GetCenteredOffset으로 구한 X 하이트맵 오프셋입니다.
+         * @param HeightmapOffsetY LandscapeDataAccess::GetCenteredOffset으로 구한 Y 하이트맵 오프셋입니다.
+         * @param SectionBaseX 지형의 첫 정점부터 컴포넌트의 첫 정점까지의 X 쿼드 수입니다.
+         * @param SectionBaseY 지형의 첫 정점부터 컴포넌트의 첫 정점까지의 Y 쿼드 수입니다.
          * @param[out] MeshData 생성한 메시를 받습니다. 실패하면 바뀌지 않습니다.
          * @param[out] Error 실패 원인을 받을 오류 문자열입니다.
          * @return 생성에 성공하면 true입니다.
          */
-        static bool Build(const Asset::FHeightmap& Heightmap, Core::FLength CellSize, Core::FLength MaxHeight, Asset::FMeshData& MeshData, Core::FString& Error);
+        static bool BuildComponent(const Asset::FHeightmap& Heightmap, Core::FLength CellSize, Core::FLength MaxHeight, Uint32 SubsectionSizeQuads, Uint32 NumSubsections, Int32 HeightmapOffsetX, Int32 HeightmapOffsetY, Uint32 SectionBaseX, Uint32 SectionBaseY, Asset::FMeshData& MeshData, Core::FString& Error);
     };
 
 }
