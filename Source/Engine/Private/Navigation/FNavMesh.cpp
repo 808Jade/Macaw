@@ -95,6 +95,64 @@ namespace Engine {
         }
 
         /**
+         * @brief 길찾기가 쓸 수 있는 노드의 최대 수를 셉니다.
+         * @details Detour는 폴리곤마다 노드 하나를 쓰되, 타일 경계를 건너 닿으면 건넌 방향마다 하나를 더 씁니다.
+         */
+        Uint32 CountSearchStates(const dtNavMesh& NavMesh) {
+            Uint32 PolygonCount{};
+            Core::TArray<Uint64> CrossStates{};
+
+            for (int TileIndex{}; TileIndex < NavMesh.getMaxTiles(); ++TileIndex) {
+                const dtMeshTile* Tile{NavMesh.getTile(TileIndex)};
+
+                if (Tile == nullptr || Tile->header == nullptr) {
+                    continue;
+                }
+
+                PolygonCount += static_cast<Uint32>(Tile->header->polyCount);
+
+                for (int PolyIndex{}; PolyIndex < Tile->header->polyCount; ++PolyIndex) {
+                    for (unsigned int Index{Tile->polys[PolyIndex].firstLink}; Index != DT_NULL_LINK; Index = Tile->links[Index].next) {
+                        const dtLink& Link{Tile->links[Index]};
+
+                        // findPath와 같은 계산입니다. 0번 상태는 폴리곤 수에 이미 들어 있습니다.
+                        if (Link.ref != 0 && Link.side != 0xff && (Link.side >> 1) != 0) {
+                            CrossStates.push_back((static_cast<Uint64>(Link.ref) << 8) | static_cast<Uint64>(Link.side >> 1));
+                        }
+                    }
+                }
+            }
+
+            std::ranges::sort(CrossStates);
+            const auto Duplicates{std::ranges::unique(CrossStates)};
+            CrossStates.erase(Duplicates.begin(), Duplicates.end());
+
+            return PolygonCount + static_cast<Uint32>(CrossStates.size());
+        }
+
+        /**
+         * @brief 폴리곤 변 너머로 이어진 곳이 없는지 확인합니다.
+         */
+        bool IsOpenEdge(const dtMeshTile& Tile, const dtPoly& Poly, int Edge) {
+            if (Poly.neis[Edge] == 0) {
+                return true;
+            }
+
+            // 타일 경계 변은 이웃 타일에 실제로 이어졌는지 링크를 봐야 압니다.
+            if ((Poly.neis[Edge] & DT_EXT_LINK) == 0) {
+                return false;
+            }
+
+            for (unsigned int Index{Poly.firstLink}; Index != DT_NULL_LINK; Index = Tile.links[Index].next) {
+                if (Tile.links[Index].edge == Edge) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /**
          * @brief detail 변이 놓인 폴리곤 변의 번호를 찾습니다. 없으면 -1입니다.
          */
         int FindPolyEdge(const dtMeshTile& Tile, const dtPoly& Poly, const float* Start, const float* End) {
@@ -141,6 +199,13 @@ namespace Engine {
     };
 
     /**
+     * @brief Detour 할당자로 타일 데이터를 해제합니다.
+     */
+    void Engine::FNavTileData::FDeleter::operator()(unsigned char* Data) const {
+        dtFree(Data);
+    }
+
+    /**
      * @brief Detour 할당자로 내비메시를 해제합니다.
      */
     void Engine::FNavMesh::FDeleter::operator()(dtNavMesh* NavMesh) const {
@@ -168,22 +233,57 @@ namespace Engine {
     Engine::FNavMesh& Engine::FNavMesh::operator=(FNavMesh&&) noexcept = default;
 
     /**
-     * @brief 타일 데이터로 내비메시를 교체합니다.
+     * @brief 타일들로 내비메시를 교체합니다.
      */
-    bool Engine::FNavMesh::SetTileData(unsigned char* Data, int DataSize, Core::FString& Error, Uint32 MaxSearchNodes) {
-        std::unique_ptr<dtNavMesh, FDeleter> NavMesh{dtAllocNavMesh()};
+    bool Engine::FNavMesh::SetTiles(const float* Origin, float TileWidth, Core::TArray<Engine::FNavTileData> Tiles, Core::FString& Error, Uint32 MaxSearchNodes) {
+        int LargestTile{};
 
-        // DT_TILE_FREE_DATA로 초기화에 성공한 뒤에는 내비메시가 데이터를 해제합니다.
-        if (NavMesh == nullptr || Data == nullptr || dtStatusFailed(NavMesh->init(Data, DataSize, DT_TILE_FREE_DATA))) {
-            dtFree(Data);
-            Error = "Detour could not initialize the navigation mesh";
+        for (const Engine::FNavTileData& Tile : Tiles) {
+            if (Tile.mData == nullptr) {
+                Error = "A navigation tile has no data";
+
+                return false;
+            }
+
+            LargestTile = std::max(LargestTile, reinterpret_cast<const dtMeshHeader*>(Tile.mData.get())->polyCount);
+        }
+
+        if (Tiles.empty() || LargestTile <= 0) {
+            Error = "There is no navigation tile";
 
             return false;
         }
 
-        const Uint32 PolygonCount{static_cast<Uint32>(static_cast<const dtNavMesh&>(*NavMesh).getTile(0)->header->polyCount)};
-        // 타일이 하나면 폴리곤마다 노드를 하나만 쓰므로, 폴리곤 수만큼 두면 노드가 모자라 경로가 끊기지 않습니다.
-        const Uint32 NodeCount{std::clamp(MaxSearchNodes != 0 ? MaxSearchNodes : PolygonCount, MinimumSearchNodes, MaximumSearchNodes)};
+        // 폴리곤 번호에서 타일과 폴리곤이 나눠 쓸 비트 수를 실제 크기로 정합니다.
+        dtNavMeshParams Parameters{};
+        dtVcopy(Parameters.orig, Origin);
+        Parameters.tileWidth = TileWidth;
+        Parameters.tileHeight = TileWidth;
+        Parameters.maxTiles = static_cast<int>(Tiles.size());
+        Parameters.maxPolys = LargestTile;
+
+        std::unique_ptr<dtNavMesh, FDeleter> NavMesh{dtAllocNavMesh()};
+
+        if (NavMesh == nullptr || dtStatusFailed(NavMesh->init(&Parameters))) {
+            Error = "Detour could not initialize the navigation mesh; the tiles do not fit in a polygon reference";
+
+            return false;
+        }
+
+        for (Engine::FNavTileData& Tile : Tiles) {
+            // DT_TILE_FREE_DATA로 추가에 성공한 뒤에는 내비메시가 데이터를 해제합니다.
+            if (dtStatusFailed(NavMesh->addTile(Tile.mData.get(), Tile.mSize, DT_TILE_FREE_DATA, 0, nullptr))) {
+                Error = "Detour could not add a navigation tile";
+
+                return false;
+            }
+
+            static_cast<void>(Tile.mData.release());
+        }
+
+        const Uint32 StateCount{CountSearchStates(*NavMesh)};
+        // 쓸 수 있는 상태만큼 노드를 두면 노드가 모자라 경로가 끊기지 않습니다. Detour의 상한을 넘으면 예외입니다.
+        const Uint32 NodeCount{std::clamp(MaxSearchNodes != 0 ? MaxSearchNodes : StateCount, MinimumSearchNodes, MaximumSearchNodes)};
         auto Context{std::make_unique<FQueryContext>()};
         Context->mQuery.reset(dtAllocNavMeshQuery());
 
@@ -193,9 +293,9 @@ namespace Engine {
             return false;
         }
 
-        // 통로는 폴리곤을 반복하지 않고, 꺾이는 점은 통로의 경계마다 많아야 두 개로 잡습니다.
-        Context->mPolygons.resize(PolygonCount);
-        Context->mPoints.resize((static_cast<std::size_t>(PolygonCount) * 2 + 2) * 3);
+        // 통로는 탐색 상태보다 길 수 없고, 꺾이는 점은 통로의 경계마다 많아야 두 개로 잡습니다.
+        Context->mPolygons.resize(StateCount);
+        Context->mPoints.resize((static_cast<std::size_t>(StateCount) * 2 + 2) * 3);
 
         mNavMesh = std::move(NavMesh);
         mQueryContext = std::move(Context);
@@ -292,7 +392,7 @@ namespace Engine {
                             continue;
                         }
 
-                        Core::TArray<FVector>& Edges{Poly.neis[PolyEdge] == 0 ? Geometry.mBoundaryEdges : Geometry.mInnerEdges};
+                        Core::TArray<FVector>& Edges{IsOpenEdge(*Tile, Poly, PolyEdge) ? Geometry.mBoundaryEdges : Geometry.mInnerEdges};
 
                         Edges.push_back(ToEngine(Start));
                         Edges.push_back(ToEngine(End));

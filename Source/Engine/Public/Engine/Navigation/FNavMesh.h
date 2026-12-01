@@ -17,7 +17,33 @@ class dtNavMesh;
 namespace Engine {
 
     /**
-     * @brief 타일 하나로 이루어진 dtNavMesh의 소유자입니다.
+     * @brief dtCreateNavMeshData가 만든 타일 하나의 데이터입니다.
+     * @ingroup Engine
+     */
+    struct FNavTileData {
+        /**
+         * @brief Detour 할당자로 데이터를 해제합니다.
+         */
+        struct FDeleter {
+            /**
+             * @brief 데이터를 해제합니다.
+             */
+            void operator()(unsigned char* Data) const;
+        };
+
+        /**
+         * @brief 타일 격자 좌표를 머리말에 담은 데이터입니다.
+         */
+        std::unique_ptr<unsigned char, FDeleter> mData{};
+
+        /**
+         * @brief 데이터의 바이트 크기입니다.
+         */
+        int mSize{};
+    };
+
+    /**
+     * @brief 여러 타일로 이루어진 dtNavMesh의 소유자입니다.
      * @details 내부 좌표는 Recast의 Y-up이며, 엔진 좌표 (x, y, z)는 (x, z, y)에 대응합니다.
      * @ingroup Engine
      */
@@ -65,14 +91,15 @@ namespace Engine {
 
     public:
         /**
-         * @brief dtCreateNavMeshData가 만든 타일 데이터로 내비메시를 교체합니다.
-         * @param Data dtAlloc으로 할당한 데이터이며, 성공 여부와 관계없이 소유권을 가져갑니다.
-         * @param DataSize 데이터의 바이트 크기입니다.
+         * @brief 타일들로 내비메시를 교체합니다.
+         * @param Origin Recast 좌표의 타일 (0, 0) 최솟값이며 세 칸입니다.
+         * @param TileWidth 타일 한 변의 길이(m)입니다.
+         * @param Tiles 타일 데이터이며, 성공 여부와 관계없이 소유권을 가져갑니다.
          * @param Error 실패한 이유입니다.
-         * @param MaxSearchNodes 길찾기 한 번이 방문할 수 있는 노드 수입니다. 0이면 폴리곤 수에 맞춥니다.
+         * @param MaxSearchNodes 길찾기 한 번이 방문할 수 있는 노드 수입니다. 0이면 내비메시 크기에 맞춥니다.
          * @return 성공하면 true입니다. 실패하면 기존 내비메시를 유지합니다.
          */
-        bool SetTileData(unsigned char* Data, int DataSize, Core::FString& Error, Uint32 MaxSearchNodes = 0);
+        bool SetTiles(const float* Origin, float TileWidth, Core::TArray<Engine::FNavTileData> Tiles, Core::FString& Error, Uint32 MaxSearchNodes = 0);
 
         /**
          * @brief 내비메시가 있는지 반환합니다.

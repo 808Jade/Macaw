@@ -25,9 +25,15 @@ namespace Engine {
      */
     namespace {
         /**
-         * @brief 한 번에 빌드할 수 있는 수평 격자의 최대 칸 수입니다. 이보다 크면 메모리와 시간이 과도합니다.
+         * @brief 한 번에 빌드할 수 있는 최대 타일 수입니다. 이보다 많으면 시간이 과도하고 폴리곤 번호가 모자랍니다.
          */
-        constexpr Uint64 MaximumGridCells{4096ULL * 4096ULL};
+        constexpr Uint64 MaximumTiles{1ULL << 14};
+
+        /**
+         * @brief 타일 한 변의 최소와 최대 복셀 수입니다.
+         */
+        constexpr Uint32 MinimumTileSize{16};
+        constexpr Uint32 MaximumTileSize{1024};
 
         /**
          * @brief 높이 방향으로 표현할 수 있는 최대 복셀 수입니다.
@@ -137,7 +143,7 @@ namespace Engine {
         const float AgentClimb{Settings.mAgentMaxClimb.GetBase()};
         const float MaxSlope{Core::Math::ToDegrees(Settings.mAgentMaxSlope)};
 
-        if (!std::isfinite(CellSize) || CellSize <= 0.0f || !std::isfinite(CellHeight) || CellHeight <= 0.0f || !std::isfinite(AgentRadius) || AgentRadius < 0.0f || !std::isfinite(AgentHeight) || AgentHeight <= 0.0f || !std::isfinite(AgentClimb) || AgentClimb < 0.0f || !std::isfinite(MaxSlope) || MaxSlope < 0.0f || MaxSlope >= 90.0f) {
+        if (!std::isfinite(CellSize) || CellSize <= 0.0f || !std::isfinite(CellHeight) || CellHeight <= 0.0f || !std::isfinite(AgentRadius) || AgentRadius < 0.0f || !std::isfinite(AgentHeight) || AgentHeight <= 0.0f || !std::isfinite(AgentClimb) || AgentClimb < 0.0f || !std::isfinite(MaxSlope) || MaxSlope < 0.0f || MaxSlope >= 90.0f || Settings.mTileSize < MinimumTileSize || Settings.mTileSize > MaximumTileSize) {
             Error = "Invalid navigation mesh build settings";
 
             return false;
@@ -212,151 +218,223 @@ namespace Engine {
         const float DepthCells{(Maximum[2] - Minimum[2]) / CellSize};
         const float HeightCells{(Maximum[1] - Minimum[1]) / CellHeight};
 
-        if (WidthCells >= 65535.0f || DepthCells >= 65535.0f || HeightCells >= MaximumHeightCells) {
-            Error = "The geometry is too large for the cell size";
+        if (HeightCells >= MaximumHeightCells) {
+            Error = "The geometry is too tall for the cell height";
 
             return false;
         }
 
-        int GridWidth{};
-        int GridDepth{};
-
-        rcCalcGridSize(Minimum, Maximum, CellSize, &GridWidth, &GridDepth);
-
-        if (GridWidth <= 0 || GridDepth <= 0 || static_cast<Uint64>(GridWidth) * static_cast<Uint64>(GridDepth) > MaximumGridCells) {
-            Error = "The geometry is too small or too large for the cell size";
+        if (!(WidthCells > 0.0f) || !(DepthCells > 0.0f)) {
+            Error = "The geometry is too small for the cell size";
 
             return false;
         }
 
+        const int TileSize{static_cast<int>(Settings.mTileSize)};
+        const float TileWidth{static_cast<float>(TileSize) * CellSize};
+        const double TilesAcross{std::ceil(static_cast<double>(WidthCells) / TileSize)};
+        const double TilesDeep{std::ceil(static_cast<double>(DepthCells) / TileSize)};
+
+        if (TilesAcross * TilesDeep > static_cast<double>(MaximumTiles)) {
+            Error = "The geometry needs too many tiles for the cell size and tile size";
+
+            return false;
+        }
+
+        const int TileCountX{static_cast<int>(TilesAcross)};
+        const int TileCountZ{static_cast<int>(TilesDeep)};
         const int WalkableHeight{static_cast<int>(std::ceil(AgentHeight / CellHeight - VoxelTolerance))};
         const int WalkableClimb{static_cast<int>(std::floor(AgentClimb / CellHeight + VoxelTolerance))};
+        // 이웃 타일 쪽 형상까지 봐야 경계의 깎기와 낭떠러지 판정이 이어집니다.
+        const int BorderSize{WalkableRadius + 3};
+        const float BorderWidth{static_cast<float>(BorderSize) * CellSize};
         const auto Fail{[&Error](const char* Stage) {
             Error = Core::FString{"Recast failed to "} + Stage;
 
             return false;
         }};
         rcContext Context{false};
-
-        // 1. 삼각형을 복셀로 바꾸고 경사가 완만한 삼각형만 걸을 수 있는 면으로 표시합니다.
-        FHeightfieldPointer Heightfield{rcAllocHeightfield()};
-
-        if (Heightfield == nullptr || !rcCreateHeightfield(&Context, *Heightfield, GridWidth, GridDepth, Minimum, Maximum, CellSize, CellHeight)) {
-            return Fail("create the heightfield");
-        }
-
         Core::TArray<unsigned char> Areas(TriangleCount, static_cast<unsigned char>(RC_NULL_AREA));
 
         rcMarkWalkableTriangles(&Context, MaxSlope, Vertices.data(), VertexTotal, Triangles.data(), TriangleTotal, Areas.data());
 
-        if (!rcRasterizeTriangles(&Context, Vertices.data(), VertexTotal, Triangles.data(), Areas.data(), TriangleTotal, *Heightfield, WalkableClimb)) {
-            return Fail("rasterize the triangles");
-        }
+        // 타일마다 전체 삼각형을 훑지 않도록, 여유까지 겹치는 타일에 미리 나눠 담습니다.
+        Core::TArray<Core::TArray<int>> Buckets(static_cast<std::size_t>(TileCountX) * static_cast<std::size_t>(TileCountZ));
+        const auto TileIndexOf{[TileWidth](float Position, float Origin, int Count) {
+            return static_cast<int>(std::clamp(std::floor((Position - Origin) / TileWidth), -1.0f, static_cast<float>(Count)));
+        }};
 
-        // 2. 낮은 턱은 살리고, 낭떠러지와 천장이 낮은 곳은 걸을 수 없게 만듭니다.
-        rcFilterLowHangingWalkableObstacles(&Context, WalkableClimb, *Heightfield);
-        rcFilterLedgeSpans(&Context, WalkableHeight, WalkableClimb, *Heightfield);
-        rcFilterWalkableLowHeightSpans(&Context, WalkableHeight, *Heightfield);
+        for (int Triangle{}; Triangle < TriangleTotal; ++Triangle) {
+            const float* First{&Vertices[static_cast<std::size_t>(Triangles[Triangle * 3]) * 3]};
+            const float* Second{&Vertices[static_cast<std::size_t>(Triangles[Triangle * 3 + 1]) * 3]};
+            const float* Third{&Vertices[static_cast<std::size_t>(Triangles[Triangle * 3 + 2]) * 3]};
+            const int LowX{std::max(TileIndexOf(std::min({First[0], Second[0], Third[0]}) - BorderWidth, Minimum[0], TileCountX), 0)};
+            const int HighX{std::min(TileIndexOf(std::max({First[0], Second[0], Third[0]}) + BorderWidth, Minimum[0], TileCountX), TileCountX - 1)};
+            const int LowZ{std::max(TileIndexOf(std::min({First[2], Second[2], Third[2]}) - BorderWidth, Minimum[2], TileCountZ), 0)};
+            const int HighZ{std::min(TileIndexOf(std::max({First[2], Second[2], Third[2]}) + BorderWidth, Minimum[2], TileCountZ), TileCountZ - 1)};
 
-        // 3. 빈 공간 표현으로 바꾼 뒤 캐릭터 반지름만큼 깎고 영역을 나눕니다.
-        FCompactPointer Compact{rcAllocCompactHeightfield()};
-
-        if (Compact == nullptr || !rcBuildCompactHeightfield(&Context, WalkableHeight, WalkableClimb, *Heightfield, *Compact)) {
-            return Fail("build the compact heightfield");
-        }
-
-        Heightfield.reset();
-
-        if (!rcErodeWalkableArea(&Context, WalkableRadius, *Compact)) {
-            return Fail("erode the walkable area");
-        }
-
-        // 깎은 뒤에 지워야 영역의 경계가 벽처럼 취급되지 않고 내비메시가 경계까지 이어집니다.
-        if (Bounded) {
-            ClearOutsideAreas(Geometry.mBounds, *Compact);
-
-            if (std::ranges::all_of(Compact->areas, Compact->areas + Compact->spanCount, [](unsigned char Area) { return Area == RC_NULL_AREA; })) {
-                Error = "No walkable surface was found inside the navigation bounds volumes";
-
-                return false;
+            for (int Z{LowZ}; Z <= HighZ; ++Z) {
+                for (int X{LowX}; X <= HighX; ++X) {
+                    Buckets[static_cast<std::size_t>(Z) * TileCountX + X].push_back(Triangle);
+                }
             }
         }
 
-        constexpr int MinimumRegionArea{8 * 8};
-        constexpr int MergeRegionArea{20 * 20};
+        Core::TArray<Engine::FNavTileData> Tiles{};
+        bool FoundSurface{};
+        Core::TArray<int> TileTriangles{};
+        Core::TArray<unsigned char> TileAreas{};
 
-        if (!rcBuildDistanceField(&Context, *Compact) || !rcBuildRegions(&Context, *Compact, 0, MinimumRegionArea, MergeRegionArea)) {
-            return Fail("partition the regions");
+        for (int TileZ{}; TileZ < TileCountZ; ++TileZ) {
+            for (int TileX{}; TileX < TileCountX; ++TileX) {
+                const Core::TArray<int>& Bucket{Buckets[static_cast<std::size_t>(TileZ) * TileCountX + TileX]};
+
+                if (Bucket.empty()) {
+                    continue;
+                }
+
+                TileTriangles.clear();
+                TileAreas.clear();
+
+                for (const int Triangle : Bucket) {
+                    TileTriangles.insert(TileTriangles.end(), {Triangles[Triangle * 3], Triangles[Triangle * 3 + 1], Triangles[Triangle * 3 + 2]});
+                    TileAreas.push_back(Areas[Triangle]);
+                }
+
+                const float TileMinimum[3]{Minimum[0] + static_cast<float>(TileX) * TileWidth - BorderWidth, Minimum[1], Minimum[2] + static_cast<float>(TileZ) * TileWidth - BorderWidth};
+                const float TileMaximum[3]{Minimum[0] + static_cast<float>(TileX + 1) * TileWidth + BorderWidth, Maximum[1], Minimum[2] + static_cast<float>(TileZ + 1) * TileWidth + BorderWidth};
+                const int GridSize{TileSize + BorderSize * 2};
+
+                // 1. 삼각형을 복셀로 바꾸고 경사가 완만한 삼각형만 걸을 수 있는 면으로 표시합니다.
+                FHeightfieldPointer Heightfield{rcAllocHeightfield()};
+
+                if (Heightfield == nullptr || !rcCreateHeightfield(&Context, *Heightfield, GridSize, GridSize, TileMinimum, TileMaximum, CellSize, CellHeight)) {
+                    return Fail("create the heightfield");
+                }
+
+                if (!rcRasterizeTriangles(&Context, Vertices.data(), VertexTotal, TileTriangles.data(), TileAreas.data(), static_cast<int>(Bucket.size()), *Heightfield, WalkableClimb)) {
+                    return Fail("rasterize the triangles");
+                }
+
+                // 2. 낮은 턱은 살리고, 낭떠러지와 천장이 낮은 곳은 걸을 수 없게 만듭니다.
+                rcFilterLowHangingWalkableObstacles(&Context, WalkableClimb, *Heightfield);
+                rcFilterLedgeSpans(&Context, WalkableHeight, WalkableClimb, *Heightfield);
+                rcFilterWalkableLowHeightSpans(&Context, WalkableHeight, *Heightfield);
+
+                // 3. 빈 공간 표현으로 바꾼 뒤 캐릭터 반지름만큼 깎고 영역을 나눕니다.
+                FCompactPointer Compact{rcAllocCompactHeightfield()};
+
+                if (Compact == nullptr || !rcBuildCompactHeightfield(&Context, WalkableHeight, WalkableClimb, *Heightfield, *Compact)) {
+                    return Fail("build the compact heightfield");
+                }
+
+                Heightfield.reset();
+
+                if (!rcErodeWalkableArea(&Context, WalkableRadius, *Compact)) {
+                    return Fail("erode the walkable area");
+                }
+
+                // 깎은 뒤에 지워야 영역의 경계가 벽처럼 취급되지 않고 내비메시가 경계까지 이어집니다.
+                if (Bounded) {
+                    ClearOutsideAreas(Geometry.mBounds, *Compact);
+                }
+
+                if (std::ranges::all_of(Compact->areas, Compact->areas + Compact->spanCount, [](unsigned char Area) { return Area == RC_NULL_AREA; })) {
+                    continue;
+                }
+
+                FoundSurface = true;
+
+                constexpr int MinimumRegionArea{8 * 8};
+                constexpr int MergeRegionArea{20 * 20};
+
+                if (!rcBuildDistanceField(&Context, *Compact) || !rcBuildRegions(&Context, *Compact, BorderSize, MinimumRegionArea, MergeRegionArea)) {
+                    return Fail("partition the regions");
+                }
+
+                // 4. 영역의 외곽선을 단순화해 볼록 폴리곤과 높이 보정용 삼각형을 만듭니다.
+                constexpr float MaximumEdgeError{1.3f};
+                constexpr float MaximumEdgeLength{12.0f};
+
+                FContourPointer Contours{rcAllocContourSet()};
+
+                if (Contours == nullptr || !rcBuildContours(&Context, *Compact, MaximumEdgeError, static_cast<int>(MaximumEdgeLength / CellSize), *Contours)) {
+                    return Fail("build the contours");
+                }
+
+                if (Contours->nconts == 0) {
+                    continue;
+                }
+
+                FPolyMeshPointer PolyMesh{rcAllocPolyMesh()};
+
+                if (PolyMesh == nullptr || !rcBuildPolyMesh(&Context, *Contours, DT_VERTS_PER_POLYGON, *PolyMesh)) {
+                    return Fail("build the polygon mesh");
+                }
+
+                if (PolyMesh->npolys == 0) {
+                    continue;
+                }
+
+                FDetailPointer Detail{rcAllocPolyMeshDetail()};
+
+                if (Detail == nullptr || !rcBuildPolyMeshDetail(&Context, *PolyMesh, *Compact, CellSize * 6.0f, CellHeight, *Detail)) {
+                    return Fail("build the detail mesh");
+                }
+
+                // 플래그가 0인 폴리곤은 경로 질의에서 모두 제외되므로 걸을 수 있는 폴리곤에 플래그를 지정합니다.
+                for (int Index{}; Index < PolyMesh->npolys; ++Index) {
+                    PolyMesh->flags[Index] = PolyMesh->areas[Index] != RC_NULL_AREA ? Engine::FNavMesh::WalkableFlag : 0;
+                }
+
+                // 5. Recast 결과를 Detour 타일 데이터로 변환합니다.
+                dtNavMeshCreateParams Parameters{};
+                Parameters.verts = PolyMesh->verts;
+                Parameters.vertCount = PolyMesh->nverts;
+                Parameters.polys = PolyMesh->polys;
+                Parameters.polyFlags = PolyMesh->flags;
+                Parameters.polyAreas = PolyMesh->areas;
+                Parameters.polyCount = PolyMesh->npolys;
+                Parameters.nvp = PolyMesh->nvp;
+                Parameters.detailMeshes = Detail->meshes;
+                Parameters.detailVerts = Detail->verts;
+                Parameters.detailVertsCount = Detail->nverts;
+                Parameters.detailTris = Detail->tris;
+                Parameters.detailTriCount = Detail->ntris;
+                Parameters.walkableHeight = AgentHeight;
+                Parameters.walkableRadius = AgentRadius;
+                Parameters.walkableClimb = AgentClimb;
+                Parameters.cs = CellSize;
+                Parameters.ch = CellHeight;
+                Parameters.buildBvTree = true;
+                Parameters.tileX = TileX;
+                Parameters.tileY = TileZ;
+                rcVcopy(Parameters.bmin, PolyMesh->bmin);
+                rcVcopy(Parameters.bmax, PolyMesh->bmax);
+
+                unsigned char* Data{};
+                int DataSize{};
+
+                if (!dtCreateNavMeshData(&Parameters, &Data, &DataSize)) {
+                    Error = "Detour could not create the navigation mesh data";
+
+                    return false;
+                }
+
+                Tiles.push_back(Engine::FNavTileData{std::unique_ptr<unsigned char, Engine::FNavTileData::FDeleter>{Data}, DataSize});
+
+            }
         }
 
-        // 4. 영역의 외곽선을 단순화해 볼록 폴리곤과 높이 보정용 삼각형을 만듭니다.
-        constexpr float MaximumEdgeError{1.3f};
-        constexpr float MaximumEdgeLength{12.0f};
-
-        FContourPointer Contours{rcAllocContourSet()};
-
-        if (Contours == nullptr || !rcBuildContours(&Context, *Compact, MaximumEdgeError, static_cast<int>(MaximumEdgeLength / CellSize), *Contours)) {
-            return Fail("build the contours");
-        }
-
-        FPolyMeshPointer PolyMesh{rcAllocPolyMesh()};
-
-        if (PolyMesh == nullptr || !rcBuildPolyMesh(&Context, *Contours, DT_VERTS_PER_POLYGON, *PolyMesh)) {
-            return Fail("build the polygon mesh");
-        }
-
-        if (PolyMesh->npolys == 0) {
-            Error = "No walkable polygon was found";
-
-            return false;
-        }
-
-        FDetailPointer Detail{rcAllocPolyMeshDetail()};
-
-        if (Detail == nullptr || !rcBuildPolyMeshDetail(&Context, *PolyMesh, *Compact, CellSize * 6.0f, CellHeight, *Detail)) {
-            return Fail("build the detail mesh");
-        }
-
-        // 플래그가 0인 폴리곤은 경로 질의에서 모두 제외되므로 걸을 수 있는 폴리곤에 플래그를 지정합니다.
-        for (int Index{}; Index < PolyMesh->npolys; ++Index) {
-            PolyMesh->flags[Index] = PolyMesh->areas[Index] != RC_NULL_AREA ? Engine::FNavMesh::WalkableFlag : 0;
-        }
-
-        // 5. Recast 결과를 Detour 타일 데이터로 변환합니다.
-        dtNavMeshCreateParams Parameters{};
-        Parameters.verts = PolyMesh->verts;
-        Parameters.vertCount = PolyMesh->nverts;
-        Parameters.polys = PolyMesh->polys;
-        Parameters.polyFlags = PolyMesh->flags;
-        Parameters.polyAreas = PolyMesh->areas;
-        Parameters.polyCount = PolyMesh->npolys;
-        Parameters.nvp = PolyMesh->nvp;
-        Parameters.detailMeshes = Detail->meshes;
-        Parameters.detailVerts = Detail->verts;
-        Parameters.detailVertsCount = Detail->nverts;
-        Parameters.detailTris = Detail->tris;
-        Parameters.detailTriCount = Detail->ntris;
-        Parameters.walkableHeight = AgentHeight;
-        Parameters.walkableRadius = AgentRadius;
-        Parameters.walkableClimb = AgentClimb;
-        Parameters.cs = CellSize;
-        Parameters.ch = CellHeight;
-        Parameters.buildBvTree = true;
-        rcVcopy(Parameters.bmin, PolyMesh->bmin);
-        rcVcopy(Parameters.bmax, PolyMesh->bmax);
-
-        unsigned char* Data{};
-        int DataSize{};
-
-        if (!dtCreateNavMeshData(&Parameters, &Data, &DataSize)) {
-            Error = "Detour could not create the navigation mesh data";
+        if (Tiles.empty()) {
+            Error = Bounded && !FoundSurface ? "No walkable surface was found inside the navigation bounds volumes" : "No walkable polygon was found";
 
             return false;
         }
 
         Engine::FNavMesh Result{};
 
-        if (!Result.SetTileData(Data, DataSize, Error, Settings.mMaxSearchNodes)) {
+        if (!Result.SetTiles(Minimum, TileWidth, std::move(Tiles), Error, Settings.mMaxSearchNodes)) {
             return false;
         }
 
