@@ -195,8 +195,10 @@ namespace PhysicsRuntime {
         Desc.radius = Radius.GetBase();
         Desc.height = 2.0f * (HalfHeight - Radius).GetBase();
         Desc.contactOffset = 0.02f;
-        // PhysX는 지면에서 contactOffset만큼 떠 있는 캡슐 밑면을 기준으로 단차를 잰다.
-        Desc.stepOffset = (0.4_m).GetBase() - Desc.contactOffset;
+        // PhysX의 단차 판정은 지면에서 contactOffset만큼 떠 있는 캡슐 밑면을 기준으로 한다.
+        // 경계 높이에서 부동소수점 오차로 막히지 않도록 미세한 여유를 둔다.
+        constexpr Core::FLength StepHeightTolerance{0.00001_m};
+        Desc.stepOffset = (0.35_m + StepHeightTolerance).GetBase() - Desc.contactOffset;
         Desc.climbingMode = physx::PxCapsuleClimbingMode::eCONSTRAINED;
         Desc.slopeLimit = std::cos((45_deg).GetBase());
         Desc.nonWalkableMode = physx::PxControllerNonWalkableMode::ePREVENT_CLIMBING_AND_FORCE_SLIDING;
