@@ -405,7 +405,7 @@ namespace Engine {
          */
         Engine::FWorldHit Raycast(const FVector& Origin, const FVector& Direction, const Engine::AActor* Ignored) const;
 
-        /** @brief 첫 번째 물리 차단 충돌이 Landscape인 경우에만 충돌 위치를 반환합니다. */
+        /** @brief 첫 번째 물리 차단 충돌이 Landscape인 경우에만 충돌 위치와 표면 법선을 반환합니다. */
         Engine::FWorldHit RaycastLandscape(const FRay& Ray, Core::FLength MaxDistance, const Engine::AActor* Ignored = nullptr) const;
 
         /**

@@ -200,6 +200,12 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     RaycastHit["Position"] = sol::property([](const Engine::FWorldHit& Value) {
         return Value.mPosition;
     });
+    RaycastHit["Normal"] = sol::property([](const Engine::FWorldHit& Value) -> sol::optional<FVector> {
+        if (Value.mNormal) {
+            return *Value.mNormal;
+        }
+        return sol::nullopt;
+    });
     RaycastHit["Distance"] = sol::property([](const Engine::FWorldHit& Value) {
         return Value.mDistance.GetBase();
     });

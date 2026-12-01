@@ -636,7 +636,7 @@ namespace Engine {
             return {};
         }
 
-        return {CoreUObject::MakeObjectRef(Actor), CoreUObject::MakeObjectRef<Engine::UPrimitiveComponent>(Landscape), Hit.mImpactPoint, Hit.mDistance};
+        return {CoreUObject::MakeObjectRef(Actor), CoreUObject::MakeObjectRef<Engine::UPrimitiveComponent>(Landscape), Hit.mImpactPoint, Hit.mDistance, Hit.mImpactNormal};
     }
 
     /**
