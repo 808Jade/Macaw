@@ -76,7 +76,8 @@ namespace Game {
             mPlatform.GetInput().SetGameInputEnabled(true);
 
             if (mEngine.GetWorld()->GetPlayState() == Engine::EWorldPlayState::Playing) {
-                mGameClient.ProcessInput(mPlatform.GetInput(), DeltaTime.GetBase());
+                const FVector2 Size{mViewport->GetSize()};
+                mGameClient.ProcessInput(mPlatform.GetInput(), DeltaTime.GetBase(), Size, {}, Size);
             }
 
             mEngine.Tick(DeltaTime, false);

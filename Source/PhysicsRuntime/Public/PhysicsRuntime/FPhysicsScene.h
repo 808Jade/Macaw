@@ -21,6 +21,8 @@
 #include <unordered_set>
 #include <utility>
 
+struct FRay;
+
 namespace PhysicsRuntime {
 
     class FPhysicsRuntime;
@@ -86,6 +88,15 @@ namespace PhysicsRuntime {
         /** @brief 이 장면의 차량 관리자이며, 초기화 전에는 nullptr입니다. */
         PhysicsRuntime::FVehicleManager* GetVehicleManager() const;
 
+        /** @brief 이 장면의 캐릭터 컨트롤러 관리자를 첫 요청 때 생성합니다. 장면이 없거나 생성에 실패하면 nullptr입니다. */
+        physx::PxControllerManager* GetOrCreateControllerManager();
+
+        /**
+         * @brief 월드 중심 좌표에 +Z 방향의 캡슐 컨트롤러를 만듭니다. HalfHeight는 양끝 반구를 포함합니다.
+         * @return 실패하면 nullptr입니다. 호출자는 장면 종료 전에 release()로 컨트롤러를 해제할 수 있습니다.
+         */
+        physx::PxCapsuleController* CreateCapsuleController(const FVector& Center, Core::FLength Radius, Core::FLength HalfHeight);
+
         /**
          * @brief 장면을 한 스텝 진행하고 결과를 받을 때까지 기다립니다.
          * @param[in] StepSeconds 진행할 시간(초)이며 양의 유한값이어야 합니다.
@@ -126,12 +137,15 @@ namespace PhysicsRuntime {
          */
         const Core::TArray<PhysicsRuntime::FPhysicsContact>& GetContacts() const;
 
+        /** @brief 지정한 거리 안에서 광선과 처음 만나는 Block 형상을 찾습니다. */
+        bool Raycast(const FRay& Ray, Core::FLength MaxDistance, PhysicsRuntime::FBodySweepHit& OutHit, const PhysicsRuntime::FIgnoreBodyPredicate& ShouldIgnore = {}) const;
+
         /**
          * @brief 구를 이동 경로로 쓸어 Block 응답 형상 중 처음 막힌 지점을 찾습니다.
          * @details 시작부터 겹친 형상은 법선을 믿을 수 없으므로 결과에서 뺍니다.
          * @param[in] Start 구 중심의 시작 위치(m)입니다.
          * @param[in] Delta 이동 벡터(m)입니다.
-         * @param[in] Radius 구 반지름(m)이며 0이면 광선으로 쏩니다.
+         * @param[in] Radius 구 반지름(m)이며 최소 0.0001m를 적용합니다.
          * @param[out] OutHit 처음 막힌 지점의 정보입니다.
          * @param[in] ShouldIgnore true를 반환한 바디를 제외하며, 비어 있으면 쓰지 않습니다.
          * @return 막힌 지점이 있으면 true입니다.
@@ -196,6 +210,8 @@ namespace PhysicsRuntime {
         std::unique_ptr<physx::PxScene, PhysicsRuntime::FPhysXRelease> mScene{};
 
         std::unique_ptr<PhysicsRuntime::FVehicleManager> mVehicleManager{};
+
+        std::unique_ptr<physx::PxControllerManager, PhysicsRuntime::FPhysXRelease> mControllerManager{};
 
         /**
          * @brief 장면과 바디가 SDK 객체를 빌리는 PhysX 런타임이며, 장면보다 오래 유지됩니다.

@@ -13,6 +13,7 @@
 #include "PhysicsRuntime/FKAggregateGeom.h"
 
 #include <cmath>
+#include <cstdint>
 #include <memory>
 
 #include "UBodySetup.generated.h"
@@ -208,13 +209,37 @@ namespace PhysicsRuntime {
          * @brief 충돌 형상마다 PhysX 형상을 만들어 강체에 붙입니다.
          * @param[in,out] Actor 형상을 붙일 PhysX 강체입니다.
          * @param[in] Scale 형상 크기와 중심에 반영할 컴포넌트 스케일입니다.
-         * @param[in] Runtime 형상의 재질 생성과 볼록 메시 쿠킹을 제공하는 PhysX 런타임입니다.
+         * @param[in] Runtime 형상의 재질 생성과 충돌 메시 쿠킹을 제공하는 PhysX 런타임입니다.
          * @param[in] MaterialOverride nullptr이 아니면 바디 셋업의 재질 대신 모든 형상에 이 재질을 씁니다. 형상이 재질을 참조하므로 호출이 끝난 뒤 호출자가 해제해도 됩니다.
          * @return 강체에 붙인 형상의 개수입니다.
          * @note 스케일을 반영한 크기가 유효하지 않은 형상은 건너뜁니다. 회전한 상자·캡슐에 비균등 스케일을 주면 근사합니다.
-         *       볼록 형상은 호출할 때마다 쿠킹하며, 쿠킹한 메시는 형상만 참조하므로 바디가 해제될 때 함께 해제됩니다.
+         *       충돌 메시와 높이 필드는 호출할 때 쿠킹하며, 생성한 형상이 쿠킹된 데이터의 참조를 유지합니다.
+         *       정적 바디는 높이 필드를 우선 사용하고, 붙일 수 없으면 삼각형 메시를 사용합니다.
          */
         Index_t AddShapesToRigidActor(physx::PxRigidActor& Actor, const FVector& Scale, const PhysicsRuntime::FPhysicsRuntime& Runtime, const physx::PxMaterial* MaterialOverride = nullptr) const;
+
+        /**
+         * @brief 정적 충돌에 사용할 삼각형 메시 데이터를 저장합니다.
+         * @param[in] Positions 바디 로컬 공간의 정점입니다.
+         * @param[in] Indices 삼각형마다 정점 인덱스 세 개를 순서대로 담은 배열입니다.
+         */
+        void SetTriangleMesh(Core::TArray<FVector> Positions, Core::TArray<Uint32> Indices);
+
+        /**
+         * @brief 정적 충돌에 사용할 높이 필드의 원본 데이터를 저장합니다.
+         * @param[in] CountX 가로 샘플 수입니다.
+         * @param[in] CountY 세로 샘플 수입니다.
+         * @param[in] Heights 행 우선 순서의 16비트 높이입니다.
+         * @param[in] CellSize 수평 샘플 간격입니다.
+         * @param[in] MaxHeight 최댓값 65535에 대응하는 바디 로컬 높이입니다.
+         */
+        void SetHeightField(Uint32 CountX, Uint32 CountY, Core::TArray<std::uint16_t> Heights, Core::FLength CellSize, Core::FLength MaxHeight);
+
+        /**
+         * @brief 바디 생성에 사용할 충돌 형상 데이터가 있는지 확인합니다.
+         * @return 단순 충돌 형상, 삼각형 인덱스 또는 높이 샘플이 있으면 true입니다.
+         */
+        bool HasCollisionGeometry() const;
 
     private:
 
@@ -223,6 +248,25 @@ namespace PhysicsRuntime {
          */
         UPROPERTY(Serialize)
         PhysicsRuntime::FKAggregateGeom mAggGeom{};
+
+        /**
+         * @brief 정적 삼각형 메시의 바디 로컬 공간 정점입니다.
+         */
+        Core::TArray<FVector> mTriangleMeshPositions{};
+
+        /**
+         * @brief 정점 배열을 참조하는 삼각형 인덱스입니다. 삼각형 하나당 인덱스 세 개를 사용합니다.
+         */
+        Core::TArray<Uint32> mTriangleMeshIndices{};
+
+        /**
+         * @brief 높이 필드 쿠킹에 사용할 지형의 높이 샘플과 격자 설정입니다.
+         */
+        Core::TArray<std::uint16_t> mHeightFieldHeights{};
+        Uint32 mHeightFieldCountX{};
+        Uint32 mHeightFieldCountY{};
+        Core::FLength mHeightFieldCellSize{};
+        Core::FLength mHeightFieldMaxHeight{};
 
         /**
          * @brief 바디의 모든 충돌 형상에 적용할 물리 재질입니다.

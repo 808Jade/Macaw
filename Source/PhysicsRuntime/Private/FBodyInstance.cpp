@@ -231,7 +231,7 @@ namespace PhysicsRuntime {
             return false;
         }
 
-        if (Setup.GetAggGeom().IsEmpty()) {
+        if (!Setup.HasCollisionGeometry()) {
             return false;
         }
 

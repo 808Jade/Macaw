@@ -11,6 +11,7 @@
 #include "Engine/APlayerCameraManager.h"
 #include "Engine/FSceneViewport.h"
 #include "Core/Input.h"
+#include "Core/Math/FRay.h"
 #include "Engine/FSceneViewFamily.h"
 #include "Engine/FPrimitiveDrawInterface.h"
 #include "Engine/PhysicsBodyDrawing.h"
@@ -63,6 +64,26 @@ namespace Engine {
         return Camera != nullptr && Camera->GetCameraView(Size, View);
     }
 
+    bool Engine::FGameViewportClient::Deproject(const FVector2& Position, const FVector2& Size, FRay& Ray) const {
+        if (!Position.IsFinite() || !Size.IsFinite() || Position.x < 0.0f || Position.y < 0.0f || Position.x >= Size.x || Position.y >= Size.y) {
+            return false;
+        }
+
+        Engine::FSceneView View{};
+        FRay Result{};
+        if (!CalcSceneView(Size, View) || !View.Deproject(Position, Result)) {
+            return false;
+        }
+
+        Ray = Result;
+        return true;
+    }
+
+    bool Engine::FGameViewportClient::IsMouseCursorVisible() const {
+        const Engine::UWorld* World{mEngine != nullptr ? mEngine->GetWorld(mWorld) : nullptr};
+        return World != nullptr && World->IsMouseCursorVisible();
+    }
+
     void Engine::FGameViewportClient::SetDepthOfFieldShowFlag(bool Enabled) {
         mShowDepthOfField = Enabled;
     }
@@ -74,11 +95,18 @@ namespace Engine {
     /**
      * @brief 게임 뷰포트가 연결된 월드에 프레임 입력을 전달합니다.
      */
-    void Engine::FGameViewportClient::ProcessInput(const Core::FInput& Input, float DeltaTime) {
+    void Engine::FGameViewportClient::ProcessInput(const Core::FInput& Input, float DeltaTime, const FVector2& Size, const FVector2& ImageOrigin, const FVector2& ImageSize) {
         Engine::UWorld* World{mEngine != nullptr ? mEngine->GetWorld(mWorld) : nullptr};
 
         if (World != nullptr) {
-            World->Input(Input, DeltaTime);
+            FRay Ray{};
+            bool HasRay{};
+            if (Input.WasPressed(Core::EKey::MouseLeft, Core::EInputRoute::Game) && ImageSize.x > 0.0f && ImageSize.y > 0.0f && ImageSize.IsFinite()) {
+                const FVector2 Click{Input.GetMouseLeftPressPosition(Core::EInputRoute::Game) - ImageOrigin};
+                const FVector2 Pixel{Click.x * Size.x / ImageSize.x, Click.y * Size.y / ImageSize.y};
+                HasRay = Deproject(Pixel, Size, Ray);
+            }
+            World->Input(Input, DeltaTime, HasRay ? &Ray : nullptr);
         }
     }
 

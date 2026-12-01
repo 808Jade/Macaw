@@ -1,0 +1,47 @@
+local Up = Vector.new(0, 0, 1)
+local ChaseOffset = Vector.new(-8.2, 0, 3.7)
+local LookAhead = Vector.new(2.4, 0, 0.35)
+local State = {}
+
+local function ResetVehicle()
+    assert(Actor:SetActorTransform(State.Spawn))
+    assert(State.Movement:ResetDrive())
+    State.Movement:SetDriveInput(0, 0, 0)
+end
+
+local function UpdateCamera()
+    local Pose = Actor:GetActorTransform()
+    local Heading = Quat.new(Up, math.rad(Pose:GetRotator().Yaw))
+    local Eye = Pose.Location + Heading:RotateVector(ChaseOffset)
+    local Direction = Pose.Location + Heading:RotateVector(LookAhead) - Eye
+    local Horizontal = math.sqrt(Direction.x * Direction.x + Direction.y * Direction.y)
+    local View = State.Camera:GetActorTransform()
+    View.Location = Eye
+    View:SetRotator(Rotator.new(math.deg(math.atan2(Direction.z, Horizontal)),
+        math.deg(math.atan2(Direction.y, Direction.x)), 0))
+    State.Camera:SetActorTransform(View)
+end
+
+function BeginPlay()
+    State.Movement = assert(Actor:GetComponentByClass("UVehicleMovementComponent4W"))
+    State.Camera = assert(World.FindActor("Vehicle Chase Camera"))
+    State.Spawn = Actor:GetActorTransform()
+    local Landscape = assert(World.FindActor("Vehicle Test Landscape"))
+    local Surface = assert(Landscape:GetComponentByClass("ULandscapeComponent"))
+    assert(Surface:SetVehicleDrivable(true), "The test Landscape requires a physics body.")
+    assert(World.SetActiveCamera(State.Camera))
+    assert(Script:SetTickGroup(TickGroup.PostPhysics))
+    UpdateCamera()
+end
+
+function Tick()
+    if Input.WasPressed(Key.R) or Actor.Location.z < -3 then
+        ResetVehicle()
+    else
+        local Throttle = (Input.IsDown(Key.W) and 1 or 0) - (Input.IsDown(Key.S) and 1 or 0)
+        local Steering = (Input.IsDown(Key.D) and 1 or 0) - (Input.IsDown(Key.A) and 1 or 0)
+        local Brake = Input.IsDown(Key.Space) and 1 or 0
+        State.Movement:SetDriveInput(Brake > 0 and 0 or Throttle, Brake, Steering)
+    end
+    UpdateCamera()
+end

@@ -28,9 +28,10 @@ namespace Asset {
 namespace Engine {
 
     /**
-     * @brief PNG 하이트맵(16bit 회색조 권장, 8bit도 허용)에서 지형 메시 하나를 만들어 소유하는 컴포넌트입니다.
-     * @details 하이트맵 경로와 크기 설정만 저장하며, 메시는 월드에 에셋 관리자가 연결되면 다시 만듭니다.
-     *          충돌 형상은 제공하지 않습니다.
+     * @brief 8비트 또는 16비트 PNG 하이트맵에서 지형 메시와 정적 충돌 셋업을 만드는 컴포넌트입니다.
+     * @details 하이트맵 경로와 크기 설정을 저장하며, 월드에 에셋 관리자가 연결되면 메시와 충돌 셋업을 다시 만듭니다.
+     *          정적 충돌에는 원본 높이 샘플로 만든 높이 필드를 우선 사용합니다.
+     *          높이 필드를 붙일 수 없으면 지형 메시의 정점과 인덱스로 만든 삼각형 메시를 사용합니다.
      * @ingroup Engine
      */
     UCLASS()
@@ -105,6 +106,12 @@ namespace Engine {
          * @return 지형이 없으면 빈 데이터의 참조입니다.
          */
         const Asset::FMeshData& GetMeshData() const override;
+
+        /**
+         * @brief 지형의 정적 충돌 형상을 담은 바디 셋업을 반환합니다.
+         * @return 지형 메시가 없으면 nullptr입니다.
+         */
+        const PhysicsRuntime::UBodySetup* GetBodySetup() const override;
 
         /**
          * @brief 현재 설정으로 하이트맵을 읽어 지형 메시를 다시 만듭니다.
@@ -463,6 +470,11 @@ namespace Engine {
          * @brief 지형 메시입니다. 렌더 프록시가 주소를 참조하므로 한 번 만들면 객체를 유지하고 내용만 교체합니다.
          */
         std::unique_ptr<Asset::UStaticMesh> mLandscapeMesh{};
+
+        /**
+         * @brief 높이 필드의 원본 샘플과 대체 삼각형 메시 데이터를 보관하는 정적 충돌 셋업입니다.
+         */
+        std::unique_ptr<PhysicsRuntime::UBodySetup> mLandscapeBodySetup{};
 
         /**
          * @brief 현재 설정에 해당하는 지형 메시가 있는지 나타냅니다.
