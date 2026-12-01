@@ -38,7 +38,8 @@ namespace Engine {
 
         class FCapsuleMoveFilter final : public physx::PxQueryFilterCallback {
         public:
-            explicit FCapsuleMoveFilter(const AActor* Owner) : mOwner{Owner} {}
+            explicit FCapsuleMoveFilter(const AActor* Owner, physx::PxQueryHitType::Enum HitType = physx::PxQueryHitType::eTOUCH)
+                : mOwner{Owner}, mHitType{HitType} {}
 
             physx::PxQueryHitType::Enum preFilter(const physx::PxFilterData&, const physx::PxShape* Shape, const physx::PxRigidActor* Actor, physx::PxHitFlags&) override {
                 const auto Response{static_cast<PhysicsRuntime::ECollisionResponse>(Shape->getQueryFilterData().word0)};
@@ -50,7 +51,7 @@ namespace Engine {
                 if (mOwner != nullptr && Component != nullptr && Component->GetOwner() == mOwner) {
                     return physx::PxQueryHitType::eNONE;
                 }
-                return physx::PxQueryHitType::eTOUCH;
+                return mHitType;
             }
 
             physx::PxQueryHitType::Enum postFilter(const physx::PxFilterData&, const physx::PxQueryHit&) override {
@@ -59,6 +60,7 @@ namespace Engine {
 
         private:
             const AActor* mOwner;
+            physx::PxQueryHitType::Enum mHitType;
         };
     }
 
@@ -98,7 +100,7 @@ namespace Engine {
         return true;
     }
 
-    bool Engine::UCapsuleComponent::MoveCharacterController(const FVector& Delta, Core::FTime ElapsedTime, FCapsuleMoveContacts* OutContacts) {
+    bool Engine::UCapsuleComponent::MoveCharacterController(const FVector& Delta, Core::FTime ElapsedTime, FCapsuleMoveContacts* OutContacts, bool FollowGround) {
         if (OutContacts != nullptr) {
             *OutContacts = {};
         }
@@ -116,10 +118,35 @@ namespace Engine {
             Displacement -= Downhill * std::min(0.0f, Displacement.dot(Downhill));
             Displacement -= Normal * (Delta.z * Normal.z);
         }
-        const auto Flags{mCharacterController->move(Displacement, MinMoveDistance, ElapsedTime.GetBase(), physx::PxControllerFilters{nullptr, &Filter})};
+        const physx::PxControllerFilters Filters{nullptr, &Filter};
+        const auto Start{mCharacterController->getPosition()};
+        auto Flags{mCharacterController->move(Displacement, MinMoveDistance, ElapsedTime.GetBase(), Filters)};
+        auto FloorNormal{Flags.isSet(physx::PxControllerCollisionFlag::eCOLLISION_DOWN) ? GetFloorNormal(*mCharacterController) : physx::PxVec3{0.0f}};
+        const float SlopeLimit{mCharacterController->getSlopeLimit()};
+        if (FollowGround && Delta.z <= 0.0f && FloorNormal.z <= 0.0f) {
+            const auto AfterMove{mCharacterController->getPosition()};
+            const float MaxStepDown{mCharacterController->getStepOffset() + mCharacterController->getContactOffset()};
+            const float RemainingDrop{MaxStepDown - static_cast<float>(Start.z - AfterMove.z)};
+            const float CenterToFoot{static_cast<float>(AfterMove.z - mCharacterController->getFootPosition().z)};
+            FCapsuleMoveFilter GroundFilter{GetOwner(), physx::PxQueryHitType::eBLOCK};
+            const physx::PxQueryFilterData Query{physx::PxQueryFlag::eSTATIC | physx::PxQueryFlag::eDYNAMIC | physx::PxQueryFlag::ePREFILTER};
+            physx::PxRaycastBuffer GroundHit{};
+            if (RemainingDrop >= MinMoveDistance
+                && GetWorld()->GetPhysicsScene()->GetScene()->raycast(physx::toVec3(AfterMove), {0.0f, 0.0f, -1.0f}, CenterToFoot + RemainingDrop, GroundHit, physx::PxHitFlag::eDEFAULT, Query, &GroundFilter)
+                && GroundHit.block.distance > 0.0f && GroundHit.block.normal.z >= SlopeLimit) {
+                const auto StepFlags{mCharacterController->move({0.0f, 0.0f, -(RemainingDrop + MinMoveDistance)}, MinMoveDistance, ElapsedTime.GetBase(), Filters)};
+                if (StepFlags.isSet(physx::PxControllerCollisionFlag::eCOLLISION_DOWN)) {
+                    Flags |= StepFlags;
+                    // 캡슐이 위쪽 발판의 모서리에 걸쳐 있어도, 아래 발판이 이어지면 보행으로 처리한다.
+                    FloorNormal = GroundHit.block.normal;
+                } else {
+                    // 바닥 후보에 닿지 못했으면 중력만 적용한 위치를 사용한다.
+                    mCharacterController->setPosition(AfterMove);
+                }
+            }
+        }
         const bool HitBelow{Flags.isSet(physx::PxControllerCollisionFlag::eCOLLISION_DOWN)};
-        const auto FloorNormal{HitBelow ? GetFloorNormal(*mCharacterController) : physx::PxVec3{0.0f}};
-        const bool Walkable{FloorNormal.z >= mCharacterController->getSlopeLimit()};
+        const bool Walkable{FloorNormal.z >= SlopeLimit};
         mSteepFloorNormal = Walkable ? FVector{} : PhysicsRuntime::ToFVector(FloorNormal);
         if (OutContacts != nullptr) {
             OutContacts->mHitBelow = HitBelow;

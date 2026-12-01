@@ -490,10 +490,10 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
         auto* Capsule{CoreUObject::Cast<Engine::UCapsuleComponent>(Ref.Resolve().GetRootComponent())};
         return Capsule != nullptr && Capsule->EnableCharacterController();
     };
-    Actor["MoveCapsuleController"] = [](const FActorRef& Ref, const FVector& Delta, float DeltaSeconds) {
+    Actor["MoveCapsuleController"] = [](const FActorRef& Ref, const FVector& Delta, float DeltaSeconds, sol::optional<bool> FollowGround) {
         auto* Capsule{CoreUObject::Cast<Engine::UCapsuleComponent>(Ref.Resolve().GetRootComponent())};
         Engine::FCapsuleMoveContacts Contacts{};
-        const bool Applied{Capsule != nullptr && Capsule->MoveCharacterController(Delta, Core::FTime::FromBase(DeltaSeconds), &Contacts)};
+        const bool Applied{Capsule != nullptr && Capsule->MoveCharacterController(Delta, Core::FTime::FromBase(DeltaSeconds), &Contacts, FollowGround.value_or(false))};
         return std::tuple{Applied, Contacts.mHitBelow, Contacts.mHitAbove, Contacts.mWalkableFloor};
     };
     Actor["SetActorLocation"] = [](const FActorRef& Ref, const FVector& NewLocation, sol::optional<bool> Sweep) {

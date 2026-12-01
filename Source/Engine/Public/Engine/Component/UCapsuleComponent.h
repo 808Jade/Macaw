@@ -38,8 +38,8 @@ namespace Engine {
 
         bool SetTransform(const FTransform& Transform) override;
 
-        /** @brief 이동 후 중심을 컴포넌트에 반영하고, 요청하면 이번 이동의 아래쪽·위쪽 충돌을 반환합니다. */
-        bool MoveCharacterController(const FVector& Delta, Core::FTime ElapsedTime, FCapsuleMoveContacts* OutContacts = nullptr);
+        /** @brief 캡슐을 이동합니다. FollowGround가 켜져 있으면 걸을 수 있는 낮은 발판까지 내려갑니다. */
+        bool MoveCharacterController(const FVector& Delta, Core::FTime ElapsedTime, FCapsuleMoveContacts* OutContacts = nullptr, bool FollowGround = false);
 
     public:
         /**
