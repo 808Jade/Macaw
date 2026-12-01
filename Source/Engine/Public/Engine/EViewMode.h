@@ -106,6 +106,13 @@ namespace Engine {
         PhysicsBodies = 18,
 
         /**
+         * @brief LandscapeComponent를 이번 뷰에서 고른 LOD의 색으로 조명 없이 칠하고, 나머지는 Lit으로 그립니다.
+         * @details 언리얼 랜드스케이프 LOD 보기와 같이 LOD 0부터 흰색·빨강·초록·파랑·노랑·자홍·청록·보라(LODColorationColors)를 쓰며,
+         *          ForcedLOD가 아니면 0.2배로 어둡게 칠하므로 LOD 0은 회색으로 보입니다.
+         */
+        LandscapeLOD = 19,
+
+        /**
          * @brief 재질과 기본 조명을 사용하여 면을 채웁니다.
          */
         Lit = Lit_Phong UMETA(Hidden)

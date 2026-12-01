@@ -330,6 +330,16 @@ namespace Renderer {
         Renderer::FLandscapeSharedBuffers* GetLandscapeSharedBuffers(Uint32 SubsectionSizeQuads, Uint32 NumSubsections);
 
         /**
+         * @brief LandscapeComponent LOD 보기에서 LOD 색으로 칠할 unlit 머티리얼을 반환하며, 처음 요청하면 만듭니다.
+         * @details 언리얼 랜드스케이프 LOD 보기(GetColorForLod)와 같이 LODColorationColors의 LOD 번호 색을 쓰며,
+         *          ForcedLOD가 아니면 0.2배로 어둡게 칠합니다. LOD 7보다 큰 번호는 LOD 7의 색입니다.
+         * @param LOD 이번 뷰에서 고른 LandscapeComponent의 LOD입니다.
+         * @param Forced ForcedLOD로 고른 LOD이면 true입니다.
+         * @return 머티리얼의 비소유 주소이며, 만들 수 없으면 nullptr입니다.
+         */
+        Asset::UMaterial* GetLandscapeLODMaterial(Uint32 LOD, bool Forced);
+
+        /**
          * @brief 이번 뷰에서 모든 LandscapeComponent의 LOD와 네 변의 LOD를 구해 mLandscapeLODs에 넣습니다.
          * @details 언리얼 FLandscapeRenderSystem::ComputeSectionsLODForView처럼 뷰마다 한 번 계산하고, 모든 메시 패스(그림자 맵 포함)가 같은 표를 씁니다.
          *          먼저 ForcedLOD → FreezeLOD → 화면 크기 순으로 컴포넌트 LOD를 고르고(컬링된 컴포넌트 포함), 다음으로 같은 지형의
@@ -689,6 +699,16 @@ namespace Renderer {
          * @brief 이번 뷰에서 LandscapeComponent마다 고른 LOD와 네 변의 LOD입니다. 키는 프리미티브 식별자이며 UpdateLandscapeLODs가 뷰마다 다시 채웁니다.
          */
         Core::TMap<Core::FGuid, Asset::FLandscapeComponentLOD, Core::FGuidHash> mLandscapeLODs{};
+
+        /**
+         * @brief LandscapeComponent LOD 보기의 LOD 색 머티리얼입니다. 앞 8개는 0.2배로 어둡게 칠한 색, 뒤 8개는 ForcedLOD용 원래 색입니다.
+         */
+        Core::TStaticArray<std::unique_ptr<Asset::UMaterial>, 16> mLandscapeLODMaterials{};
+
+        /**
+         * @brief 이번 뷰가 Landscape LOD 표시 모드인지 나타냅니다. 이 모드는 Lit으로 그리면서 LandscapeComponent만 LOD 색 머티리얼로 바꿉니다.
+         */
+        bool mLandscapeLODView{};
 
         /**
          * @brief 래스터라이저 상태입니다.

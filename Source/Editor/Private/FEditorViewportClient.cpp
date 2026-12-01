@@ -1351,7 +1351,8 @@ namespace Editor {
         if (Mode == Engine::EViewMode::PhysicsBodies) {
             mGizmo.Cancel();
             mViewMode = Mode;
-        } else if (Engine::IsBufferVisualization(Mode)) {
+        } else if (Engine::IsBufferVisualization(Mode) || Mode == Engine::EViewMode::LandscapeLOD) {
+            // Landscape LOD는 버퍼 시각화처럼 컬러 모드를 바꾸지 않아, 다른 모드로 돌아갈 때 마지막 Lit 계열 모드를 씁니다.
             mViewMode = Mode;
         } else if (Mode == Engine::EViewMode::Lit_Phong || Mode == Engine::EViewMode::Lit_Gouraud || Mode == Engine::EViewMode::Lit_Lambert || Mode == Engine::EViewMode::Unlit || Mode == Engine::EViewMode::Wireframe) {
             mViewMode = Mode;

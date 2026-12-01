@@ -234,6 +234,10 @@ namespace Renderer {
         mFrozenLandscapeLODs.clear();
         mLandscapeLODs.clear();
 
+        for (std::unique_ptr<Asset::UMaterial>& Material : mLandscapeLODMaterials) {
+            Material.reset();
+        }
+
         mShadowDepthPass.reset();
         mOpaqueMeshPass.reset();
         mTranslucencyMeshPass.reset();
@@ -433,6 +437,13 @@ namespace Renderer {
         const bool PhysicsBodies{Family.mViewMode == Engine::EViewMode::PhysicsBodies};
 
         if (mForwardShading && Engine::RequiresDeferredShading(Family.mViewMode)) {
+            Family.mViewMode = Engine::EViewMode::Lit_Phong;
+        }
+
+        // 언리얼 랜드스케이프 LOD 보기와 같이 LandscapeComponent만 LOD 색으로 칠하고, 나머지는 Lit으로 그립니다.
+        mLandscapeLODView = Family.mViewMode == Engine::EViewMode::LandscapeLOD;
+
+        if (mLandscapeLODView) {
             Family.mViewMode = Engine::EViewMode::Lit_Phong;
         }
 
@@ -1765,6 +1776,34 @@ namespace Renderer {
         }
 
         return mLandscapeSharedBuffers.emplace(Key, std::move(Buffers)).first->second.get();
+    }
+
+    /**
+     * @brief LandscapeComponent LOD 보기에서 LOD 색으로 칠할 unlit 머티리얼을 반환하며, 처음 요청하면 만듭니다.
+     */
+    Asset::UMaterial* Renderer::FRenderer::GetLandscapeLODMaterial(Uint32 LOD, bool Forced) {
+        // 언리얼 BaseEngine.ini의 LODColorationColors와 같은 순서입니다: 흰색, 빨강, 초록, 파랑, 노랑, 자홍, 청록, 보라.
+        constexpr float Colors[8][3]{{1.0f, 1.0f, 1.0f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {1.0f, 1.0f, 0.0f}, {1.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 1.0f}, {0.5f, 0.0f, 0.5f}};
+
+        const Uint32 ColorIndex{std::min<Uint32>(LOD, 7)};
+        std::unique_ptr<Asset::UMaterial>& Material{mLandscapeLODMaterials[ColorIndex + (Forced ? 8u : 0u)]};
+
+        if (Material == nullptr) {
+            // 언리얼 GetColorForLod와 같이 ForcedLOD가 아니면 0.2배로 어둡게 칠합니다. 그래서 LOD 0의 흰색이 회색으로 보입니다.
+            const float Scale{Forced ? 1.0f : 0.2f};
+            const float* Color{Colors[ColorIndex]};
+            auto NewMaterial{CoreUObject::NewObject<Asset::UMaterial>()};
+
+            NewMaterial->SetName("LandscapeLODColor");
+
+            if (!NewMaterial->SetShader(RenderCore::UShader::GetUnlit()) || !NewMaterial->SetBaseColor(FVector4{Color[0] * Scale, Color[1] * Scale, Color[2] * Scale, 1.0f})) {
+                return nullptr;
+            }
+
+            Material = std::move(NewMaterial);
+        }
+
+        return Material.get();
     }
 
     /**

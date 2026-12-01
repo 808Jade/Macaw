@@ -31,6 +31,7 @@ namespace Editor {
         constexpr Core::TStaticArray<Engine::EViewMode, 5> ColorModes{Engine::EViewMode::Lit_Gouraud, Engine::EViewMode::Lit_Lambert, Engine::EViewMode::Lit_Phong, Engine::EViewMode::Unlit, Engine::EViewMode::Wireframe};
         constexpr Core::TStaticArray<const char*, ColorModes.size()> ColorModeNames{"Lit (Gouraud)", "Lit (Lambert)", "Lit", "Unlit", "Wireframe"};
         constexpr char PhysicsBodiesName[]{"Physics Bodies"};
+        constexpr char LandscapeLODName[]{"Landscape LOD"};
         constexpr Core::TStaticArray<const char*, 7> ViewTypeNames{"Perspective", "Top", "Bottom", "Front", "Back", "Left", "Right"};
 
         struct FSnapControl {
@@ -240,6 +241,10 @@ namespace Editor {
                 return PhysicsBodiesName;
             }
 
+            if (Client->GetViewMode() == Engine::EViewMode::LandscapeLOD) {
+                return LandscapeLODName;
+            }
+
             const Index_t Buffer{GetBufferModeIndex(Client->GetViewMode())};
 
             if (Buffer != 0) {
@@ -260,6 +265,10 @@ namespace Editor {
 
             if (ImGui::MenuItem(PhysicsBodiesName, nullptr, Client->GetViewMode() == Engine::EViewMode::PhysicsBodies)) {
                 Client->SetViewMode(Engine::EViewMode::PhysicsBodies);
+            }
+
+            if (ImGui::MenuItem(LandscapeLODName, nullptr, Client->GetViewMode() == Engine::EViewMode::LandscapeLOD)) {
+                Client->SetViewMode(Engine::EViewMode::LandscapeLOD);
             }
 
             ImGui::Separator();
@@ -296,8 +305,7 @@ namespace Editor {
             Changed = ImGui::Checkbox("Fog Icons", &Flags.mFogIcons) || Changed;
             Changed = ImGui::Checkbox("Light Visualizers", &Flags.mLightVisualizers) || Changed;
             Changed = ImGui::Checkbox("Bounding Boxes (AABB)", &Flags.mBounds) || Changed;
-            Changed = ImGui::Checkbox("Collision", &Flags.mCollision) || Changed;
-            Changed = ImGui::Checkbox("Grid", &Flags.mGrid) || Changed;
+            Changed = ImGui::Checkbox("Collision", &Flags.mCollision) || Changed;            Changed = ImGui::Checkbox("Grid", &Flags.mGrid) || Changed;
             Changed = ImGui::Checkbox("World Axes", &Flags.mAxes) || Changed;
 
             ImGui::Separator();
