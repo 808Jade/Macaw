@@ -24,6 +24,15 @@ end
 
 function BeginPlay()
     State.Movement = assert(Actor:GetComponentByClass("UVehicleMovementComponent4W"))
+    -- 에디터 Details에는 바퀴 메시/본 연결 항목이 없으므로 스크립트에서 연결합니다. 바퀴 순서는 WheelSettings와 같은 FL, FR, RL, RR입니다.
+    local VehicleMesh = assert(Actor:GetComponentByName("Vehicle Mesh"), "Missing component: Vehicle Mesh")
+    for WheelIndex = 0, 3 do
+        State.Movement:SetWheelMesh(WheelIndex, nil)
+    end
+    assert(State.Movement:SetWheelSkeletalMesh(VehicleMesh), "Vehicle Mesh must be on the same actor with collision disabled.")
+    for WheelIndex, BoneName in ipairs({ "Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR" }) do
+        assert(State.Movement:SetWheelBone(WheelIndex - 1, BoneName), "Missing wheel bone: " .. BoneName)
+    end
     State.Camera = assert(World.FindActor("Vehicle Chase Camera"))
     State.Spawn = Actor:GetActorTransform()
     local Landscape = assert(World.FindActor("Vehicle Test Landscape"))

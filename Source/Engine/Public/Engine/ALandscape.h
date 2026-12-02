@@ -997,6 +997,7 @@ namespace Engine {
         Engine::ESplatDebugMode mSplatDebugMode{Engine::ESplatDebugMode::None};
 
         /**
+        * 
          * @brief 마지막으로 읽은 하이트맵입니다.
          */
         Asset::FHeightmap mHeightmap{};
