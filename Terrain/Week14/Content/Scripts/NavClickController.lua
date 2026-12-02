@@ -518,6 +518,7 @@ function BeginPlay()
         Input.SetMouseCursorVisible(true)
     end
     FindVisuals()
+    World.RestartPlayer(Actor)
     State.mSpawn = Actor:GetActorTransform()
     assert(Actor:EnableCapsuleController(), "The third person character needs a capsule controller.")
 
