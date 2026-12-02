@@ -13,6 +13,8 @@
 #include "Engine/ULevel.h"
 #include "Engine/FProject.h"
 #include "Asset/FAssetManager.h"
+#include "Asset/UStaticMesh.h"
+#include "Engine/Component/ULandscapeComponent.h"
 #include "Engine/FSceneInterface.h"
 #include "Engine/UWorld.h"
 #include "Engine/FWorldContext.h"
@@ -25,6 +27,10 @@
 #include "Engine/AActor.h"
 #include "CoreUObject/FObjectRegistry.h"
 #include "CoreUObject/Reflection/Cast.h"
+#include "PhysicsRuntime/FPhysicsScene.h"
+
+#include <PxPhysics.h>
+#include <PxScene.h>
 
 #include <cmath>
 #include <utility>
@@ -41,6 +47,46 @@ namespace Engine {
         Uint64 NextWorldGeneration{1};
 
         DEFINE_LOG_CATEGORY_STATIC(LogEngine, Log, All);
+
+        struct FWorldResourceSummary {
+            std::size_t mLandscapeComponents{};
+            std::size_t mLandscapeGpuBytes{};
+            Uint32 mPhysicsStaticActors{};
+            Uint32 mPhysicsDynamicActors{};
+            Uint32 mNavMeshPolygons{};
+        };
+
+        FWorldResourceSummary CollectWorldResourceSummary(const Engine::UWorld& World) {
+            FWorldResourceSummary Summary{};
+
+            if (const Engine::ULevel* Level{World.GetPersistentLevel()}) {
+                for (const auto& Actor : Level->GetActors()) {
+                    if (Actor == nullptr || Actor->IsPendingDestroy()) {
+                        continue;
+                    }
+
+                    for (const auto& Component : Actor->GetComponents()) {
+                        if (const auto* Landscape{CoreUObject::Cast<Engine::ULandscapeComponent>(Component.get())}) {
+                            ++Summary.mLandscapeComponents;
+                            if (const Asset::UStaticMesh* Mesh{Landscape->GetStaticMesh()}) {
+                                Summary.mLandscapeGpuBytes += Mesh->GetResourceBytes();
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (const PhysicsRuntime::FPhysicsScene* PhysicsScene{World.GetPhysicsScene()}) {
+                if (const physx::PxScene* Scene{PhysicsScene->GetScene()}) {
+                    Summary.mPhysicsStaticActors = Scene->getNbActors(physx::PxActorTypeFlag::eRIGID_STATIC);
+                    Summary.mPhysicsDynamicActors = Scene->getNbActors(physx::PxActorTypeFlag::eRIGID_DYNAMIC);
+                }
+            }
+
+            Summary.mNavMeshPolygons = World.GetNavMesh().GetPolygonCount();
+
+            return Summary;
+        }
     }
 
     /**
@@ -568,11 +614,8 @@ namespace Engine {
             return false;
         }
 
-        if (RequireActiveCamera && Context->GetWorld()->GetActiveCamera() == nullptr) {
-            Error = "Scene transition requires an active camera in the destination scene";
-
-            return false;
-        }
+        const FWorldResourceSummary PreviousSummary{CollectWorldResourceSummary(*World)};
+        const Uint32 HeightFieldsBefore{mPhysicsRuntime.GetPhysics() != nullptr ? mPhysicsRuntime.GetPhysics()->getNbHeightFields() : 0u};
 
         const Engine::FWorldHandle Handle{RegisterWorld(std::move(Context))};
 
@@ -589,6 +632,8 @@ namespace Engine {
             return false;
         }
 
+        const Uint32 HeightFieldsAfterDestroy{mPhysicsRuntime.GetPhysics() != nullptr ? mPhysicsRuntime.GetPhysics()->getNbHeightFields() : 0u};
+
         Replacement = Handle;
 
         if (Current) {
@@ -600,14 +645,32 @@ namespace Engine {
 
         mUpdating = true;
 
-        const bool Started{!mShutdownRequested && NextWorld->BeginPlay() && NextWorld->GetPlayState() == Engine::EWorldPlayState::Playing && (!RequireActiveCamera || NextWorld->GetActiveCamera() != nullptr) && !mShutdownRequested};
+        const bool Begun{!mShutdownRequested && NextWorld->BeginPlay() && NextWorld->GetPlayState() == Engine::EWorldPlayState::Playing && !mShutdownRequested};
+        const bool HasCamera{!RequireActiveCamera || NextWorld->GetActiveCamera() != nullptr};
+        const bool Started{Begun && HasCamera};
 
         mUpdating = false;
 
         if (!Started) {
-            Error = "The destination scene could not start";
-        } else if (Paused) {
-            NextWorld->SetPaused(true);
+            Error = Begun && !HasCamera ? "Scene transition requires an active camera in the destination scene" : "The destination scene could not start";
+        } else {
+            if (Paused) {
+                NextWorld->SetPaused(true);
+            }
+
+            const FWorldResourceSummary NextSummary{CollectWorldResourceSummary(*NextWorld)};
+            const Uint32 HeightFieldsAfterBeginPlay{mPhysicsRuntime.GetPhysics() != nullptr ? mPhysicsRuntime.GetPhysics()->getNbHeightFields() : 0u};
+
+            MACAW_LOG(LogEngine, Log,
+                "Level transition completed -> '{}' (PlayerStartTag='{}') | Prev[Landscape={} ({} B), PxStatic={}, PxDynamic={}, PxHeightFields={}, NavPolys={}] -> AfterDestroy[PxHeightFields={}] -> Next[Landscape={} ({} B), PxStatic={}, PxDynamic={}, PxHeightFields={}, NavPolys={}]",
+                ScenePath, PlayerStartTag,
+                PreviousSummary.mLandscapeComponents, PreviousSummary.mLandscapeGpuBytes,
+                PreviousSummary.mPhysicsStaticActors, PreviousSummary.mPhysicsDynamicActors,
+                HeightFieldsBefore, PreviousSummary.mNavMeshPolygons,
+                HeightFieldsAfterDestroy,
+                NextSummary.mLandscapeComponents, NextSummary.mLandscapeGpuBytes,
+                NextSummary.mPhysicsStaticActors, NextSummary.mPhysicsDynamicActors,
+                HeightFieldsAfterBeginPlay, NextSummary.mNavMeshPolygons);
         }
 
         return true;

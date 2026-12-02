@@ -24,6 +24,7 @@
 #include "Engine/Component/UCameraComponent.h"
 #include "Engine/APlayerCameraManager.h"
 #include "Engine/AGameModeBase.h"
+#include "Engine/ANavMeshBoundsVolume.h"
 #include "Engine/APlayerStart.h"
 #include "Core/Input.h"
 #include "Core/Math.h"
@@ -767,6 +768,11 @@ namespace Engine {
         EndPlay();
         DestroyPhysicsScene();
 
+        // 월드가 종료되면 소유한 내비메시와 탐색 작업 공간을 즉시 해제합니다.
+        mNavMesh = Engine::FNavMesh{};
+        mNavMeshBuildFailed = false;
+        mNavMeshSearchLimitWarned = false;
+
         mShuttingDown = true;
 
         if (mPersistentLevel != nullptr) {
@@ -848,6 +854,29 @@ namespace Engine {
 
         // 액터의 BeginPlay에서 강체를 다룰 수 있도록 물리 장면을 먼저 만듭니다. 실패하면 물리 없이 진행합니다.
         CreatePhysicsScene();
+
+        // 레벨에 내비메시 영역 볼륨이 있으면 새 레벨의 형상(지형·정적 메시)으로 내비메시를 복원합니다.
+        bool HasNavBounds{};
+
+        if (mPersistentLevel != nullptr) {
+            for (const auto& Actor : mPersistentLevel->GetActors()) {
+                if (CoreUObject::Cast<Engine::ANavMeshBoundsVolume>(Actor.get()) != nullptr && !Actor->IsPendingDestroy()) {
+                    HasNavBounds = true;
+                    break;
+                }
+            }
+        }
+
+        if (HasNavBounds) {
+            Core::FString NavError{};
+
+            if (BuildNavMesh(NavError)) {
+                MACAW_LOG(LogWorld, Log, "Built the navigation mesh on BeginPlay with {} polygons.", mNavMesh.GetPolygonCount());
+            } else {
+                mNavMeshBuildFailed = true;
+                MACAW_LOG(LogWorld, Warning, "Cannot build the navigation mesh on BeginPlay: {}", NavError);
+            }
+        }
 
         // 액터의 BeginPlay에서 게임 모드를 조회할 수 있도록 먼저 연결하거나 기본 게임 모드를 만듭니다.
         mAuthGameMode = {};

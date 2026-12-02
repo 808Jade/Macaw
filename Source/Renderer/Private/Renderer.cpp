@@ -238,7 +238,6 @@ namespace Renderer {
         mTriangleBuffer.Reset();
         mMeshInstanceBuffer.Reset();
         mLandscapeSharedBuffers.clear();
-        mFrozenLandscapeLODs.clear();
         mLandscapeLODs.clear();
 
         for (std::unique_ptr<Asset::UMaterial>& Material : mLandscapeLODMaterials) {
@@ -1940,19 +1939,20 @@ namespace Renderer {
                 continue;
             }
 
-            const auto Frozen{mFrozenLandscapeLODs.find(Primitive.mProxy.mId)};
+            auto& FrozenLandscapeLODs{Scene.GetFrozenLandscapeLODs()};
+            const auto Frozen{FrozenLandscapeLODs.find(Primitive.mProxy.mId)};
             float LOD{};
 
-            if (Landscape.mForcedLOD < 0 && Landscape.mFreezeLOD && Frozen != mFrozenLandscapeLODs.end()) {
+            if (Landscape.mForcedLOD < 0 && Landscape.mFreezeLOD && Frozen != FrozenLandscapeLODs.end()) {
                 LOD = std::min(Frozen->second, static_cast<float>(LODCount - 1));
             } else {
                 LOD = Renderer::LandscapeLOD::SelectLOD(Landscape, View, Primitive.mProxy.mBounds, LODCount);
 
                 // 처음 고른 화면 크기 LOD를 기억해 두고, FreezeLOD를 끄면 잊어 다음에 켤 때 그 시점의 LOD로 다시 고정합니다.
                 if (Landscape.mForcedLOD < 0 && Landscape.mFreezeLOD) {
-                    mFrozenLandscapeLODs.emplace(Primitive.mProxy.mId, LOD);
-                } else if (!Landscape.mFreezeLOD && Frozen != mFrozenLandscapeLODs.end()) {
-                    mFrozenLandscapeLODs.erase(Frozen);
+                    FrozenLandscapeLODs.emplace(Primitive.mProxy.mId, LOD);
+                } else if (!Landscape.mFreezeLOD && Frozen != FrozenLandscapeLODs.end()) {
+                    FrozenLandscapeLODs.erase(Frozen);
                 }
             }
 
