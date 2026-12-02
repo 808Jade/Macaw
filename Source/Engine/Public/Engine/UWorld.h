@@ -56,6 +56,7 @@ namespace Engine {
     class APlayerCameraManager;
     class AGameModeBase;
     class APlayerStart;
+    class ARecastNavMesh;
     struct FWorldHit;
 
     enum class EPrimitiveType : Uint8;
@@ -447,8 +448,14 @@ namespace Engine {
         bool BuildNavMesh(Core::FString& Error, std::size_t* TriangleCount = nullptr);
 
         /**
+         * @brief 영속 레벨의 Recast 내비메시 액터를 반환합니다.
+         * @return 찾은 ARecastNavMesh의 비소유 주소이며, 없으면 nullptr입니다.
+         */
+        Engine::ARecastNavMesh* GetRecastNavMesh() const;
+
+        /**
          * @brief 월드의 내비메시를 반환합니다.
-         * @return 빌드하지 않았으면 IsValid()가 false인 내비메시입니다.
+         * @return ARecastNavMesh가 있으면 그 액터의 내비메시이며, 없으면 빌드하지 않은 빈 내비메시입니다.
          */
         const Engine::FNavMesh& GetNavMesh() const;
 
@@ -574,6 +581,12 @@ namespace Engine {
          * @return 소속이 일치하는 액터의 비소유 주소이며 없으면 nullptr입니다.
          */
         Engine::AActor* ResolveActor(CoreUObject::TObjectRef<Engine::AActor> Handle) const;
+
+        /**
+         * @brief 영속 레벨에서 ARecastNavMesh를 찾고, 없으면 기본 액터를 생성해 추가합니다.
+         * @return 찾거나 생성한 ARecastNavMesh의 비소유 주소이며, 생성할 수 없으면 nullptr입니다.
+         */
+        Engine::ARecastNavMesh* FindOrSpawnRecastNavMesh();
 
     private:
 

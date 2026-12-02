@@ -519,6 +519,7 @@ namespace Editor {
         mNavMeshWorld = mWorld;
         mShowNavMesh = true;
         mNavPath = {};
+        MarkSceneDirty();
 
         AddLog("navmesh:" + std::to_string(TriangleCount) + " triangles -> " + std::to_string(World->GetNavMesh().GetPolygonCount()) + " polygons in " + std::to_string(Elapsed.count()) + " ms.");
     }
