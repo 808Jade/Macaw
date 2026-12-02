@@ -264,6 +264,44 @@ namespace Renderer {
     }
 
     /**
+     * @brief 스켈레탈 프리미티브의 포즈, 월드 행렬, 경계 상자, 천 결과만 교체하고 GPU에 올립니다.
+     */
+    bool Renderer::FScene::UpdatePrimitivePose(const Core::FGuid& Id, Engine::FPrimitivePoseUpdate Update) {
+        const auto Position{mIndices.find(Id)};
+
+        if (Position == mIndices.end()) {
+            return false;
+        }
+
+        Renderer::FScenePrimitive& Primitive{mPrimitives[Position->second]};
+        Engine::FPrimitiveSceneProxy& Proxy{Primitive.mProxy};
+
+        // 스켈레탈 프록시가 아니거나 본 행렬이 모자라면 AddPrimitive의 검증을 거치도록 전체 재생성을 요청합니다.
+        if (Proxy.mSkeletalMesh == nullptr || Update.mSkinMatrices.size() < Proxy.mSkeletalMesh->GetSkinMatrixCount()) {
+            return false;
+        }
+
+        Proxy.mWorld = Update.mWorld;
+        Proxy.mBounds = Update.mBounds;
+        Proxy.mSkinMatrices = std::move(Update.mSkinMatrices);
+        Proxy.mPoseRevision = Update.mPoseRevision;
+        Proxy.mClothSimData = std::move(Update.mClothSimData);
+        Proxy.mClothBlendWeight = Update.mClothBlendWeight;
+        Proxy.mClothRevision = Update.mClothRevision;
+
+        Upload(Primitive);
+
+        // 포즈가 바뀌면 그림자 깊이 결과가 달라지므로 캐스터 개정을 올립니다.
+        if (IsShadowCaster(Proxy)) {
+            mCasterRevision = Core::FRevision::Next();
+        }
+
+        ++mRevision;
+
+        return true;
+    }
+
+    /**
      * @brief 식별자에 해당하는 프리미티브와 관련 GPU 리소스를 제거합니다.
      */
     void Renderer::FScene::RemovePrimitive(const Core::FGuid& Id) {
