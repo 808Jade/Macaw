@@ -188,7 +188,8 @@ end
 
 function BeginPlay()
     assert(Actor:GetComponentByClass("UCapsuleComponent"), "The path follower needs a capsule root.")
-    State.mTarget = assert(World.FindActor(Settings.TargetName), "The path follower cannot find the target actor: " .. Settings.TargetName)
+    State.mTarget = World.FindActor(Settings.TargetName) or World.FindActor("Third Person Character")
+    assert(State.mTarget, "The path follower cannot find the target actor: " .. Settings.TargetName)
     State.mMesh = Actor:GetComponentByClass("USkeletalMeshComponent")
     State.mSpawn = Actor:GetActorTransform()
     State.mRepathAge = Settings.RepathInterval

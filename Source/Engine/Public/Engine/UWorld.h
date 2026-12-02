@@ -460,6 +460,13 @@ namespace Engine {
         const Engine::FNavMesh& GetNavMesh() const;
 
         /**
+         * @brief 마지막 BeginPlay에서 내비메시 복원 또는 폴백 빌드에 걸린 시간(ms)을 반환합니다.
+         */
+        double GetLastNavMeshBeginPlayMs() const {
+            return mLastNavMeshBeginPlayMs;
+        }
+
+        /**
          * @brief 두 발 위치 사이의 경로를 구하며, 내비메시가 없으면 먼저 빌드합니다.
          * @param[in] Start 출발 발 위치입니다.
          * @param[in] End 도착 발 위치입니다.
@@ -757,6 +764,11 @@ namespace Engine {
          * @brief 콜백과 지연 삭제를 마친 뒤 처리할 월드 종료 요청입니다.
          */
         bool mShutdownRequested{};
+
+        /**
+         * @brief 마지막 BeginPlay에서 내비메시 복원 또는 빌드에 걸린 시간(ms)입니다.
+         */
+        double mLastNavMeshBeginPlayMs{};
 
         /**
          * @brief 월드 리소스를 정리하며 새 등록을 거부하는 상태입니다.
