@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <span>
 
 #include "UBodySetup.generated.h"
 
@@ -237,6 +238,33 @@ namespace PhysicsRuntime {
         void SetHeightField(Uint32 CountX, Uint32 CountY, Core::TArray<std::uint16_t> Heights, Core::FLength CellSize, Core::FLength MaxHeight, const FVector& Origin);
 
         /**
+         * @brief 원본 16비트 높이 샘플을 PhysX 오프라인 쿠킹 바이너리 스트림으로 변환합니다.
+         * @param[in] CountX 가로 샘플 수입니다.
+         * @param[in] CountY 세로 샘플 수입니다.
+         * @param[in] Heights 행 우선 순서의 16비트 높이 샘플입니다.
+         * @param[in] MaxHeight 최댓값 65535에 대응하는 높이입니다. 0이면 평평한 지형으로 쿠킹합니다.
+         * @param[in] Runtime 쿠킹에 사용할 초기화된 PhysX 런타임입니다.
+         * @param[out] OutCookedData 성공 시 쿠킹된 PhysX 높이 필드 바이너리 바이트를 받습니다.
+         * @return 쿠킹에 성공하면 true입니다.
+         */
+        static bool CookHeightField(Uint32 CountX, Uint32 CountY, std::span<const std::uint16_t> Heights, Core::FLength MaxHeight, const PhysicsRuntime::FPhysicsRuntime& Runtime, Core::TArray<Uint8>& OutCookedData);
+
+        /**
+         * @brief 사전 쿠킹된 PhysX 높이 필드 바이너리를 저장합니다. 런타임에는 쿠킹 없이 역직렬화만으로 형상을 만듭니다.
+         * @param[in] CookedData CookHeightField로 생성한 PhysX 바이너리 스트림입니다.
+         * @param[in] CellSize 수평 샘플 간격입니다.
+         * @param[in] MaxHeight 최댓값 65535에 대응하는 바디 로컬 높이입니다.
+         * @param[in] Origin 첫 샘플(행 0, 열 0)이 놓일 바디 로컬 위치이며 X와 Y만 사용합니다.
+         */
+        void SetCookedHeightField(Core::TArray<Uint8> CookedData, Core::FLength CellSize, Core::FLength MaxHeight, const FVector& Origin);
+
+        /**
+         * @brief 사전 쿠킹된 높이 필드 바이너리를 보유하는지 확인합니다.
+         * @return 쿠킹 바이너리가 있으면 true입니다.
+         */
+        bool HasCookedHeightField() const;
+
+        /**
          * @brief 바디 생성에 사용할 충돌 형상 데이터가 있는지 확인합니다.
          * @return 단순 충돌 형상, 삼각형 인덱스 또는 높이 샘플이 있으면 true입니다.
          */
@@ -264,6 +292,7 @@ namespace PhysicsRuntime {
          * @brief 높이 필드 쿠킹에 사용할 지형의 높이 샘플과 격자 설정입니다.
          */
         Core::TArray<std::uint16_t> mHeightFieldHeights{};
+        Core::TArray<Uint8> mCookedHeightFieldData{};
         Uint32 mHeightFieldCountX{};
         Uint32 mHeightFieldCountY{};
         Core::FLength mHeightFieldCellSize{};
