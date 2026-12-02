@@ -7,6 +7,8 @@
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/FReflectionRegistry.h"
 #include "Engine/AActor.h"
+#include "Engine/AGameModeBase.h"
+#include "Engine/APlayerStart.h"
 #include "Engine/Component/UActorComponent.h"
 #include "Engine/Component/UBillboardTextComponent.h"
 #include "Engine/Component/UCameraComponent.h"
@@ -646,6 +648,27 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     World["SetActiveCamera"] = [this](const FActorRef& Ref) {
         auto* Camera{static_cast<Engine::UCameraComponent*>(FindComponent(Ref.Resolve(), Engine::UCameraComponent::StaticClass()))};
         return Camera != nullptr && mWorld.SetActiveCamera(Camera);
+    };
+    World["OpenScene"] = [this](const Core::FString& ScenePath, const sol::optional<Core::FString>& PlayerStartTag) {
+        return mWorld.OpenScene(ScenePath, PlayerStartTag.value_or(Core::FString{}));
+    };
+    World["FindPlayerStart"] = [this](const sol::optional<Core::FString>& Tag) -> sol::optional<FActorRef> {
+        if (auto* Found{mWorld.FindPlayerStart(Tag.value_or(Core::FString{}))}) {
+            return FActorRef{CoreUObject::MakeObjectRef(Found)};
+        }
+        return sol::nullopt;
+    };
+    World["RestartPlayer"] = [this](const FActorRef& Ref, const sol::optional<Core::FString>& Tag) {
+        auto& Target{Ref.Resolve()};
+        if (auto* GameMode{mWorld.GetAuthGameMode()}) {
+            return GameMode->RestartPlayer(&Target, Tag.value_or(Core::FString{}));
+        }
+        if (auto* Start{mWorld.FindPlayerStart(Tag.value_or(Core::FString{}))}) {
+            FTransform SpawnTransform{Start->GetActorTransform()};
+            SpawnTransform.mScale = Target.GetActorTransform().mScale;
+            return Target.SetActorTransform(SpawnTransform);
+        }
+        return false;
     };
 
     Lua.new_enum<Core::EKey>("Key", {{"W", Core::EKey::W}, {"A", Core::EKey::A}, {"S", Core::EKey::S}, {"D", Core::EKey::D}, {"C", Core::EKey::C}, {"V", Core::EKey::V}, {"F", Core::EKey::F}, {"Q", Core::EKey::Q}, {"R", Core::EKey::R}, {"E", Core::EKey::E}, {"X", Core::EKey::X}, {"K", Core::EKey::K}, {"H", Core::EKey::H}, {"Z", Core::EKey::Z}, {"Space", Core::EKey::Space}, {"Backspace", Core::EKey::Backspace}, {"Delete", Core::EKey::Delete}, {"Shift", Core::EKey::Shift}, {"LeftShift", Core::EKey::LeftShift}, {"RightShift", Core::EKey::RightShift}, {"MouseLeft", Core::EKey::MouseLeft}, {"MouseRight", Core::EKey::MouseRight}});
