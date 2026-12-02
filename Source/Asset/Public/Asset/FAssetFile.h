@@ -83,7 +83,12 @@ namespace Asset {
          * @brief 뼈별 충돌 모양과 관절 설정을 바이너리 본문으로 저장하는 물리 에셋입니다.
          */
         PhysicsAsset,
-        Redirector
+        Redirector,
+
+        /**
+         * @brief 사전 쿠킹된 PhysX 지형 높이 필드 바이너리를 저장하는 하이트필드 에셋입니다.
+         */
+        HeightField
     };
 
     /**

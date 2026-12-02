@@ -54,6 +54,9 @@ namespace Engine {
     class UCameraComponent;
     class UPrimitiveComponent;
     class APlayerCameraManager;
+    class AGameModeBase;
+    class APlayerStart;
+    class ARecastNavMesh;
     struct FWorldHit;
 
     enum class EPrimitiveType : Uint8;
@@ -140,9 +143,29 @@ namespace Engine {
         /**
          * @brief 현재 월드의 다음 장면 전환을 예약합니다.
          * @param ScenePath 열도록 예약할 장면 파일 경로입니다.
+         * @param PlayerStartTag 전환된 목적지 장면에서 우선 선택할 APlayerStart 태그입니다.
          * @return 장면 전환 요청을 접수했으면 true입니다.
          */
-        bool OpenScene(const Core::FString& ScenePath);
+        bool OpenScene(const Core::FString& ScenePath, const Core::FString& PlayerStartTag = {});
+
+        /**
+         * @brief 현재 월드로 전환할 때 전달된 PlayerStart 태그를 반환합니다.
+         * @return 전환 시 지정한 태그이며, 지정하지 않았으면 비어 있습니다.
+         */
+        const Core::FString& GetSpawnPlayerStartTag() const;
+
+        /**
+         * @brief 실행 중인 월드의 게임 모드 액터를 반환합니다.
+         * @return 게임 모드의 비소유 주소이며, 실행 중이 아니면 nullptr입니다.
+         */
+        Engine::AGameModeBase* GetAuthGameMode() const;
+
+        /**
+         * @brief 지정한 태그 또는 전환 태그에 맞는 APlayerStart를 찾습니다.
+         * @param[in] Tag 우선 비교할 태그이며, 비어 있으면 월드의 전환 태그와 게임 모드 기본 태그를 사용합니다.
+         * @return 찾은 APlayerStart의 비소유 주소이며, 없으면 nullptr입니다.
+         */
+        Engine::APlayerStart* FindPlayerStart(const Core::FString& Tag = {}) const;
 
         /**
          * @brief 정지 상태의 Game 또는 PIE 월드에서 게임 생명주기를 시작합니다.
@@ -405,7 +428,7 @@ namespace Engine {
          */
         Engine::FWorldHit Raycast(const FVector& Origin, const FVector& Direction, const Engine::AActor* Ignored) const;
 
-        /** @brief 첫 번째 물리 차단 충돌이 Landscape인 경우에만 충돌 위치를 반환합니다. */
+        /** @brief 첫 번째 물리 차단 충돌이 Landscape인 경우에만 충돌 위치와 표면 법선을 반환합니다. */
         Engine::FWorldHit RaycastLandscape(const FRay& Ray, Core::FLength MaxDistance, const Engine::AActor* Ignored = nullptr) const;
 
         /**
@@ -425,8 +448,14 @@ namespace Engine {
         bool BuildNavMesh(Core::FString& Error, std::size_t* TriangleCount = nullptr);
 
         /**
+         * @brief 영속 레벨의 Recast 내비메시 액터를 반환합니다.
+         * @return 찾은 ARecastNavMesh의 비소유 주소이며, 없으면 nullptr입니다.
+         */
+        Engine::ARecastNavMesh* GetRecastNavMesh() const;
+
+        /**
          * @brief 월드의 내비메시를 반환합니다.
-         * @return 빌드하지 않았으면 IsValid()가 false인 내비메시입니다.
+         * @return ARecastNavMesh가 있으면 그 액터의 내비메시이며, 없으면 빌드하지 않은 빈 내비메시입니다.
          */
         const Engine::FNavMesh& GetNavMesh() const;
 
@@ -553,12 +582,28 @@ namespace Engine {
          */
         Engine::AActor* ResolveActor(CoreUObject::TObjectRef<Engine::AActor> Handle) const;
 
+        /**
+         * @brief 영속 레벨에서 ARecastNavMesh를 찾고, 없으면 기본 액터를 생성해 추가합니다.
+         * @return 찾거나 생성한 ARecastNavMesh의 비소유 주소이며, 생성할 수 없으면 nullptr입니다.
+         */
+        Engine::ARecastNavMesh* FindOrSpawnRecastNavMesh();
+
     private:
 
         /**
          * @brief 안전한 월드 교체 시점에 열도록 예약한 장면 경로입니다.
          */
         Core::FString mPendingScenePath{};
+
+        /**
+         * @brief 다음 장면 전환 시 목적지 월드에 전달할 APlayerStart 태그입니다.
+         */
+        Core::FString mPendingPlayerStartTag{};
+
+        /**
+         * @brief 이전 월드에서 전환될 때 전달받은 APlayerStart 태그입니다.
+         */
+        Core::FString mSpawnPlayerStartTag{};
 
         /**
          * @brief 활성 카메라 컴포넌트의 비소유 객체 핸들입니다.
@@ -569,6 +614,16 @@ namespace Engine {
          * @brief 실행 중에만 영속 레벨에 존재하는 카메라 관리자 액터의 핸들입니다.
          */
         CoreUObject::TObjectRef<Engine::APlayerCameraManager> mPlayerCameraManager{};
+
+        /**
+         * @brief 실행 중인 월드의 게임 모드 액터 핸들입니다.
+         */
+        CoreUObject::TObjectRef<Engine::AGameModeBase> mAuthGameMode{};
+
+        /**
+         * @brief 레벨에 배치된 게임 모드가 없어 BeginPlay가 기본 게임 모드를 생성했는지 나타냅니다.
+         */
+        bool mSpawnedDefaultGameMode{};
 
         /**
          * @brief 프로젝트 에셋을 조회할 관리자의 비소유 주소입니다.

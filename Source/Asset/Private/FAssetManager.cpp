@@ -19,6 +19,7 @@
 #include "Asset/Animation/UAnimSequence.h"
 #include "Asset/Animation/UBlendSpace1D.h"
 #include "Asset/Animation/UAnimGraph.h"
+#include "Asset/UHeightFieldAsset.h"
 #include "PhysicsRuntime/UPhysicsAsset.h"
 #include "Core/Base/ErrorHandler.h"
 #include "FMaterialFile.h"
@@ -1628,6 +1629,77 @@ namespace Asset {
         return Result;
     }
 
+    Asset::UHeightFieldAsset* Asset::FAssetManager::LoadHeightField(const std::filesystem::path& Path, Core::FString& Error) {
+        Core::FString Key{};
+        const auto ResolvedPath{ResolveAssetLoadPath(Path, Key, Error)};
+
+        if (Key.empty()) {
+            return nullptr;
+        }
+
+        if (const auto Existing{mHeightFields.find(Key)}; Existing != mHeightFields.end()) {
+            Asset::AssetStats::AssetCacheHits.Add();
+
+            return Existing->second.get();
+        }
+
+        Core::TArray<Uint8> Payload{};
+
+        if (!Asset::FAssetFile::Load(ResolvedPath, Asset::EAssetType::HeightField, Payload, Error)) {
+            return nullptr;
+        }
+
+        auto HeightField{CoreUObject::NewObject<Asset::UHeightFieldAsset>()};
+
+        if (!HeightField->DeserializeBinary(Payload, Error)) {
+            return nullptr;
+        }
+
+        if (!RestoreAssetIdentity(ResolvedPath, *HeightField, Error)) {
+            return nullptr;
+        }
+
+        Asset::UHeightFieldAsset* Result{HeightField.get()};
+
+        HeightField->SetName(Core::FilePath::ToUtf8(ResolvedPath.stem()));
+        mHeightFields.emplace(Key, std::move(HeightField));
+
+        return Result;
+    }
+
+    bool Asset::FAssetManager::SaveHeightField(const std::filesystem::path& Path, const Asset::UHeightFieldAsset& HeightField, Core::FString& Error) {
+        const auto Target{ResolveWritablePath(Path, Error)};
+
+        if (Target.empty() || !HeightField.IsValid()) {
+            if (Error.empty()) {
+                Error = "Cannot save an invalid height field asset";
+            }
+
+            return false;
+        }
+
+        Core::TArray<Uint8> Payload{};
+
+        if (!HeightField.SerializeBinary(Payload, Error)) {
+            return false;
+        }
+
+        if (!SaveAssetFile(Target, Asset::EAssetType::HeightField, Payload, Error, GetSaveIdentity(Target, HeightField.GetGuid()))) {
+            return false;
+        }
+
+        // 재쿠킹해 덮어썼을 때 기존 캐시가 오래된 바이너리를 돌려주지 않도록 캐시를 비웁니다.
+        const Core::FString Key{CacheKey(GetRelativePath(Target, Error))};
+        Error.clear();
+
+        if (const auto Existing{mHeightFields.find(Key)}; Existing != mHeightFields.end()) {
+            mRetired.push_back(std::move(Existing->second));
+            mHeightFields.erase(Existing);
+        }
+
+        return true;
+    }
+
     Asset::UAnimSequence* Asset::FAssetManager::LoadAnimSequence(const std::filesystem::path& Path, Core::FString& Error) {
         Core::FString Key{};
         const auto ResolvedPath{ResolveAssetLoadPath(Path, Key, Error)};
@@ -2522,6 +2594,7 @@ namespace Asset {
         Retire(mSkeletons);
         Retire(mLegacySkeletons);
         Retire(mPhysicsAssets);
+        Retire(mHeightFields);
         Retire(mAnimSequences);
         Retire(mTextures);
         Retire(mNormalMaps);

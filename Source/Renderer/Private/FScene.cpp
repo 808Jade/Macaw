@@ -286,6 +286,7 @@ namespace Renderer {
 
         mPrimitives.pop_back();
         mIndices.erase(Position);
+        mFrozenLandscapeLODs.erase(Id);
 
         ++mRevision;
     }
@@ -345,6 +346,10 @@ namespace Renderer {
         }
 
         return Revision;
+    }
+
+    Core::TMap<Core::FGuid, float, Core::FGuidHash>& Renderer::FScene::GetFrozenLandscapeLODs() const {
+        return mFrozenLandscapeLODs;
     }
 
     /**

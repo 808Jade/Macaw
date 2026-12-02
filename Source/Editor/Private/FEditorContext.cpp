@@ -120,6 +120,15 @@ namespace Editor {
 
         mWorld = Handle;
 
+        if (const Engine::UWorld* World{mEngine->GetWorld(mWorld)}; World != nullptr && World->GetNavMesh().IsValid()) {
+            mNavMeshGeometry = World->GetNavMesh().GetDebugGeometry();
+            mNavMeshWorld = mWorld;
+        } else {
+            mNavMeshGeometry = {};
+            mNavMeshWorld = {};
+        }
+        mNavPath = {};
+
         AssignSelection({}, {});
         mScenePath.clear();
         ClearSceneHistory();
@@ -1107,6 +1116,15 @@ namespace Editor {
         }
 
         mWorld = Replacement;
+
+        if (const Engine::UWorld* World{mEngine->GetWorld(mWorld)}; World != nullptr && World->GetNavMesh().IsValid()) {
+            mNavMeshGeometry = World->GetNavMesh().GetDebugGeometry();
+            mNavMeshWorld = mWorld;
+        } else {
+            mNavMeshGeometry = {};
+            mNavMeshWorld = {};
+        }
+        mNavPath = {};
 
         return true;
     }
