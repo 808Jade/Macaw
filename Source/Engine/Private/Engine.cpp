@@ -631,7 +631,6 @@ namespace Engine {
         const auto AttachStart{std::chrono::steady_clock::now()};
         const Engine::FWorldHandle Handle{RegisterWorld(std::move(Context))};
         const double AttachMs{std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - AttachStart).count()};
-        const PhysicsRuntime::UBodySetup::FHeightFieldCreateStats HeightFieldStats{PhysicsRuntime::UBodySetup::GetHeightFieldCreateStats()};
 
         if (!Handle.IsValid()) {
             Error = "Could not attach the destination scene";
@@ -664,6 +663,7 @@ namespace Engine {
         const auto BeginPlayStart{std::chrono::steady_clock::now()};
         const bool Begun{!mShutdownRequested && NextWorld->BeginPlay() && NextWorld->GetPlayState() == Engine::EWorldPlayState::Playing && !mShutdownRequested};
         const double BeginPlayMs{std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - BeginPlayStart).count()};
+        const PhysicsRuntime::UBodySetup::FHeightFieldCreateStats HeightFieldStats{PhysicsRuntime::UBodySetup::GetHeightFieldCreateStats()};
         const bool HasCamera{!RequireActiveCamera || NextWorld->GetActiveCamera() != nullptr};
         const bool Started{Begun && HasCamera};
 
@@ -692,6 +692,7 @@ namespace Engine {
             mLastTransitionMetrics.mHeightFieldMs = HeightFieldStats.mCookedMs + HeightFieldStats.mRuntimeCookedMs;
             mLastTransitionMetrics.mHeightFieldCookedCount = HeightFieldStats.mCookedCount;
             mLastTransitionMetrics.mHeightFieldRuntimeCookCount = HeightFieldStats.mRuntimeCookedCount;
+            mLastTransitionMetrics.mNavMeshMs = NextWorld->GetLastNavMeshBeginPlayMs();
             mLastTransitionMetrics.mNavMeshPolygons = NextSummary.mNavMeshPolygons;
             mLastTransitionMetrics.mNavMeshBaked = NavMeshBakedBeforeBeginPlay;
 
