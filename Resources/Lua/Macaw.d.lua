@@ -387,6 +387,14 @@ function World.FindActor(Name) end
 ---@return MacawRaycastHit
 function World.Raycast(Origin, Direction, Ignored) end
 
+---물리 충돌이 있는 물체 중 광선과 처음 만나는 것을 찾습니다. 충돌이 없는 메시는 맞지 않습니다.
+---@param Origin MacawVector
+---@param Direction MacawVector
+---@param MaxDistance number
+---@param Ignored? MacawActor
+---@return MacawRaycastHit
+function World.RaycastCollision(Origin, Direction, MaxDistance, Ignored) end
+
 ---@param Value MacawActor
 ---@return boolean
 function World.SetActiveCamera(Value) end

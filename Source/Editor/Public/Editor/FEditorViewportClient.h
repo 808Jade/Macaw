@@ -22,6 +22,7 @@
 namespace Engine {
     class AActor;
     class UCameraComponent;
+    class ULandscapeComponent;
     class UPrimitiveComponent;
 }
 
@@ -406,6 +407,15 @@ namespace Editor {
          * @return 계산하거나 조회한 값입니다.
          */
         FBox CalcComponentBounds(const Engine::UPrimitiveComponent* Component, const Engine::FSceneView& View) const;
+
+        /**
+         * @brief 선택한 지형의 바깥 테두리를 지형 높이를 따라 선택 색 선으로 그립니다.
+         * @details 언리얼 선택 외곽선처럼 지형 모양을 따라 보이도록, 이웃 LandscapeComponent가 없는 변의 정점을 차례로 잇습니다.
+         *          LandscapeComponent 하나를 선택했으면 그 컴포넌트의 네 변을 모두 그립니다.
+         * @param[in] Actor 선택한 지형 액터입니다.
+         * @param[in] SelectedLandscapeComponent 따로 선택한 LandscapeComponent의 비소유 주소이며, 지형 전체를 선택했으면 nullptr입니다.
+         */
+        void DrawLandscapeSelection(const Engine::AActor& Actor, const Engine::ULandscapeComponent* SelectedLandscapeComponent);
 
         /**
          * @brief 컴포넌트 경계 상자의 여덟 월드 모서리를 계산합니다.
