@@ -7,6 +7,7 @@
 #pragma once
 
 #include "Core/Types.h"
+#include "Engine/Navigation/FNavMeshBuildSettings.h"
 #include "Engine/Navigation/FNavMeshDebugGeometry.h"
 #include "Engine/Navigation/FNavPath.h"
 
@@ -106,6 +107,50 @@ namespace Engine {
         bool SetTiles(const float* Origin, float TileWidth, Core::TArray<Engine::FNavTileData> Tiles, Core::FString& Error, Uint32 MaxSearchNodes = 0);
 
         /**
+         * @brief 타일 하나를 새 데이터로 바꾸거나 없앱니다.
+         * @param TileX 타일의 X 격자 좌표입니다.
+         * @param TileY 타일의 Z 격자 좌표(엔진의 Y 방향)입니다.
+         * @param Tile 새 타일이며, 데이터가 비어 있으면 그 자리의 타일을 없앱니다. 성공 여부와 관계없이 소유권을 가져갑니다.
+         * @param Error 실패한 이유입니다.
+         * @return 성공하면 true입니다. 새 타일을 넣지 못하면 기존 타일을 되살립니다.
+         * @details 폴리곤 번호가 바뀌고 탐색 한도를 다시 계산하므로, 경로를 구하는 도중에는 호출할 수 없습니다.
+         * 새 타일의 폴리곤 수는 처음 빌드한 가장 큰 타일의 두 배 안쪽이어야 합니다.
+         */
+        bool ReplaceTile(int TileX, int TileY, Engine::FNavTileData Tile, Core::FString& Error);
+
+        /**
+         * @brief 타일 (0, 0)의 Recast 좌표 최솟값을 반환합니다.
+         * @return 세 칸의 비소유 주소이며, 내비메시가 없으면 nullptr입니다.
+         */
+        const float* GetTileOrigin() const;
+
+        /**
+         * @brief 타일 한 변의 길이(m)를 반환합니다.
+         * @return 내비메시가 없으면 0입니다.
+         */
+        float GetTileWidth() const;
+
+        /**
+         * @brief 타일이 바뀔 때마다 달라지는 번호를 반환합니다.
+         * @details 화면에 그려 둔 형상이 낡았는지 알아보는 데 씁니다. 번호는 내비메시 객체가 달라도 겹치지 않으며, 같은 값이면 같은 형상입니다.
+         */
+        Uint32 GetRevision() const;
+
+        /**
+         * @brief 이 내비메시를 구울 때 쓴 설정을 반환합니다.
+         * @details 실행 중 타일을 다시 만들 때는 반드시 이 설정을 써야 구운 타일과 같은 반지름과 정밀도로 맞물립니다.
+         * 설정을 기록하기 전에 저장한 데이터는 기본값이 돌아옵니다.
+         * @return 구울 때 쓴 설정입니다.
+         */
+        const Engine::FNavMeshBuildSettings& GetBuildSettings() const;
+
+        /**
+         * @brief 이 내비메시를 구울 때 쓴 설정을 기록합니다.
+         * @param[in] Settings 타일을 만든 설정입니다.
+         */
+        void SetBuildSettings(const Engine::FNavMeshBuildSettings& Settings);
+
+        /**
          * @brief 타일 데이터와 탐색 설정을 저장하거나 불러옵니다.
          * @param[in,out] Archive 모드에 따라 값을 읽거나 쓸 아카이브입니다.
          * @details 불러온 데이터를 쓸 수 없으면 비어 있는 상태가 되며 아카이브에 오류를 남기지 않아 씬은 계속 열립니다.
@@ -164,6 +209,16 @@ namespace Engine {
 
     private:
         /**
+         * @brief 내비메시 크기에 맞춰 질의 객체와 작업 공간을 만듭니다.
+         * @param NavMesh 질의할 내비메시입니다.
+         * @param MaxSearchNodes 노드 수이며, 0이면 내비메시 크기에 맞춥니다.
+         * @param Error 실패한 이유입니다.
+         * @return 만든 작업 공간이며, 실패하면 nullptr입니다.
+         */
+        static std::unique_ptr<FQueryContext> CreateQueryContext(const dtNavMesh& NavMesh, Uint32 MaxSearchNodes, Core::FString& Error);
+
+    private:
+        /**
          * @brief 소유한 Detour 내비메시입니다.
          */
         std::unique_ptr<dtNavMesh, FDeleter> mNavMesh{};
@@ -177,6 +232,16 @@ namespace Engine {
          * @brief SetTiles에 지정한 탐색 노드 수이며, 저장한 뒤 같은 설정으로 되살리는 데 씁니다.
          */
         Uint32 mMaxSearchNodes{};
+
+        /**
+         * @brief 타일 집합이 바뀔 때마다 늘어나는 번호입니다.
+         */
+        Uint32 mRevision{};
+
+        /**
+         * @brief 이 내비메시의 타일을 만든 설정이며, 데이터와 함께 저장합니다.
+         */
+        Engine::FNavMeshBuildSettings mBuildSettings{};
     };
 
 }

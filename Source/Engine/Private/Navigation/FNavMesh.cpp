@@ -6,7 +6,9 @@
 
 #include "Core/Types.h"
 #include "Core/Archive.h"
+#include "Core/Literals/AngleFunctions.h"
 #include "Engine/Navigation/FNavMesh.h"
+#include "Engine/FPrimitiveDrawInterface.h"
 
 #include <recastnavigation/DetourAlloc.h>
 #include <recastnavigation/DetourCommon.h>
@@ -16,6 +18,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <string>
 #include <limits>
@@ -30,6 +33,16 @@ namespace Engine {
          */
         FVector ToEngine(const float* Position) {
             return FVector{Position[0], Position[2], Position[1]};
+        }
+
+        /**
+         * @brief 내비메시가 바뀔 때 받는 번호입니다. 모든 내비메시가 한 계열을 쓰므로 서로 다른 내비메시의 번호가 겹치지 않습니다.
+         * @details 월드를 다시 빌드해 내비메시 객체가 통째로 바뀌어도, 그려 둔 형상을 낡은 것으로 알아볼 수 있게 합니다. 0은 쓰지 않습니다.
+         */
+        Uint32 NextRevision() {
+            static std::atomic<Uint32> Counter{};
+
+            return ++Counter;
         }
 
         /**
@@ -350,17 +363,28 @@ namespace Engine {
             return false;
         }
 
-        // 폴리곤 번호에서 타일과 폴리곤이 나눠 쓸 비트 수를 실제 크기로 정합니다.
+        // 폴리곤 번호에서 타일과 폴리곤이 나눠 쓸 비트 수를 정합니다.
+        // 런타임에 타일을 다시 만들면 폴리곤이 늘 수 있으므로, 번호에 비트가 남으면 폴리곤은 두 배, 타일 칸은 2의 거듭제곱까지 여유를 둡니다.
         dtNavMeshParams Parameters{};
         dtVcopy(Parameters.orig, Origin);
         Parameters.tileWidth = TileWidth;
         Parameters.tileHeight = TileWidth;
-        Parameters.maxTiles = static_cast<int>(Tiles.size());
-        Parameters.maxPolys = LargestTile;
 
-        std::unique_ptr<dtNavMesh, FDeleter> NavMesh{dtAllocNavMesh()};
+        std::unique_ptr<dtNavMesh, FDeleter> NavMesh{};
 
-        if (NavMesh == nullptr || dtStatusFailed(NavMesh->init(&Parameters))) {
+        for (const bool Headroom : {true, false}) {
+            Parameters.maxTiles = Headroom ? static_cast<int>(dtNextPow2(static_cast<unsigned int>(Tiles.size()))) : static_cast<int>(Tiles.size());
+            Parameters.maxPolys = Headroom ? LargestTile * 2 : LargestTile;
+            NavMesh.reset(dtAllocNavMesh());
+
+            if (NavMesh != nullptr && !dtStatusFailed(NavMesh->init(&Parameters))) {
+                break;
+            }
+
+            NavMesh.reset();
+        }
+
+        if (NavMesh == nullptr) {
             Error = "Detour could not initialize the navigation mesh; the tiles do not fit in a polygon reference";
 
             return false;
@@ -377,27 +401,167 @@ namespace Engine {
             static_cast<void>(Tile.mData.release());
         }
 
-        const Uint32 StateCount{CountSearchStates(*NavMesh)};
+        auto Context{CreateQueryContext(*NavMesh, MaxSearchNodes, Error)};
+
+        if (Context == nullptr) {
+            return false;
+        }
+
+        mNavMesh = std::move(NavMesh);
+        mQueryContext = std::move(Context);
+        mMaxSearchNodes = MaxSearchNodes;
+        mRevision = NextRevision();
+
+        return true;
+    }
+
+    /**
+     * @brief 내비메시 크기에 맞춰 질의 객체와 작업 공간을 만듭니다.
+     */
+    std::unique_ptr<Engine::FNavMesh::FQueryContext> Engine::FNavMesh::CreateQueryContext(const dtNavMesh& NavMesh, Uint32 MaxSearchNodes, Core::FString& Error) {
+        const Uint32 StateCount{CountSearchStates(NavMesh)};
         // 쓸 수 있는 상태만큼 노드를 두면 노드가 모자라 경로가 끊기지 않습니다. Detour의 상한을 넘으면 예외입니다.
         const Uint32 NodeCount{std::clamp(MaxSearchNodes != 0 ? MaxSearchNodes : StateCount, MinimumSearchNodes, MaximumSearchNodes)};
         auto Context{std::make_unique<FQueryContext>()};
         Context->mQuery.reset(dtAllocNavMeshQuery());
 
-        if (Context->mQuery == nullptr || dtStatusFailed(Context->mQuery->init(NavMesh.get(), static_cast<int>(NodeCount)))) {
+        if (Context->mQuery == nullptr || dtStatusFailed(Context->mQuery->init(&NavMesh, static_cast<int>(NodeCount)))) {
             Error = "Detour could not initialize the path query";
 
-            return false;
+            return nullptr;
         }
 
         // 통로는 탐색 상태보다 길 수 없고, 꺾이는 점은 통로의 경계마다 많아야 두 개로 잡습니다.
         Context->mPolygons.resize(StateCount);
         Context->mPoints.resize((static_cast<std::size_t>(StateCount) * 2 + 2) * 3);
 
-        mNavMesh = std::move(NavMesh);
+        return Context;
+    }
+
+    /**
+     * @brief 타일 하나를 새 데이터로 바꾸거나 없앱니다.
+     */
+    bool Engine::FNavMesh::ReplaceTile(int TileX, int TileY, Engine::FNavTileData Tile, Core::FString& Error) {
+        if (mNavMesh == nullptr) {
+            Error = "There is no navigation mesh";
+
+            return false;
+        }
+
+        if (Tile.mData != nullptr) {
+            const dtMeshHeader* Header{reinterpret_cast<const dtMeshHeader*>(Tile.mData.get())};
+            const unsigned int PolygonBits{dtIlog2(dtNextPow2(static_cast<unsigned int>(mNavMesh->getParams()->maxPolys)))};
+
+            // 기존 타일을 지운 뒤에 거절당하지 않도록 먼저 확인합니다.
+            if (Header->x != TileX || Header->y != TileY) {
+                Error = "The tile data belongs to another grid position";
+
+                return false;
+            }
+
+            if (dtIlog2(dtNextPow2(static_cast<unsigned int>(Header->polyCount))) > PolygonBits) {
+                Error = "The rebuilt tile has more polygons than the navigation mesh reserved";
+
+                return false;
+            }
+        }
+
+        // 새 타일을 넣지 못하면 되살릴 수 있도록 기존 데이터를 복사해 둡니다.
+        Core::TArray<unsigned char> Backup{};
+        const dtMeshTile* Existing{mNavMesh->getTileAt(TileX, TileY, 0)};
+
+        if (Existing != nullptr && Existing->header != nullptr) {
+            Backup.assign(Existing->data, Existing->data + Existing->dataSize);
+            mNavMesh->removeTile(mNavMesh->getTileRef(Existing), nullptr, nullptr);
+        }
+
+        if (Tile.mData != nullptr) {
+            if (dtStatusFailed(mNavMesh->addTile(Tile.mData.get(), Tile.mSize, DT_TILE_FREE_DATA, 0, nullptr))) {
+                if (!Backup.empty()) {
+                    auto* Restored{static_cast<unsigned char*>(dtAlloc(Backup.size(), DT_ALLOC_PERM))};
+
+                    if (Restored != nullptr) {
+                        std::copy(Backup.begin(), Backup.end(), Restored);
+
+                        if (dtStatusFailed(mNavMesh->addTile(Restored, static_cast<int>(Backup.size()), DT_TILE_FREE_DATA, 0, nullptr))) {
+                            dtFree(Restored);
+                        }
+                    }
+                }
+
+                Error = "Detour could not add the rebuilt tile";
+
+                return false;
+            }
+
+            static_cast<void>(Tile.mData.release());
+        }
+
+        // 폴리곤 수가 달라졌으므로 탐색 한도와 작업 공간을 새 크기에 맞춥니다.
+        auto Context{CreateQueryContext(*mNavMesh, mMaxSearchNodes, Error)};
+
+        if (Context == nullptr) {
+            return false;
+        }
+
         mQueryContext = std::move(Context);
-        mMaxSearchNodes = MaxSearchNodes;
+        mRevision = NextRevision();
 
         return true;
+    }
+
+    /**
+     * @brief 타일 (0, 0)의 Recast 좌표 최솟값을 반환합니다.
+     */
+    const float* Engine::FNavMesh::GetTileOrigin() const {
+        return mNavMesh != nullptr ? mNavMesh->getParams()->orig : nullptr;
+    }
+
+    /**
+     * @brief 타일 한 변의 길이(m)를 반환합니다.
+     */
+    float Engine::FNavMesh::GetTileWidth() const {
+        return mNavMesh != nullptr ? mNavMesh->getParams()->tileWidth : 0.0f;
+    }
+
+    /**
+     * @brief 면과 바깥 경계를 그리기 인터페이스에 담습니다.
+     */
+    void Engine::FNavMeshDebugGeometry::Draw(Engine::FPrimitiveDrawInterface& DrawInterface, float Thickness) const {
+        // 지면과 겹쳐 깜빡이거나 파묻히지 않게 띄웁니다.
+        const FVector Lift{0.0f, 0.0f, 0.05f};
+        const FVector FaceColor{0.15f, 0.75f, 0.2f};
+        const FVector BoundaryColor{0.0f, 0.25f, 0.05f};
+        constexpr float FaceOpacity{0.35f};
+
+        for (Index_t Index{}; Index + 2 < mTriangles.size(); Index += 3) {
+            DrawInterface.DrawTriangle(mTriangles[Index] + Lift, mTriangles[Index + 1] + Lift, mTriangles[Index + 2] + Lift, FaceColor, FaceOpacity, true);
+        }
+
+        for (Index_t Index{}; Index + 1 < mBoundaryEdges.size(); Index += 2) {
+            DrawInterface.DrawLine(mBoundaryEdges[Index] + Lift, mBoundaryEdges[Index + 1] + Lift, BoundaryColor, true, Thickness * 3.0f);
+        }
+    }
+
+    /**
+     * @brief 타일이 바뀔 때마다 달라지는 번호를 반환합니다.
+     */
+    Uint32 Engine::FNavMesh::GetRevision() const {
+        return mRevision;
+    }
+
+    /**
+     * @brief 이 내비메시를 구울 때 쓴 설정을 반환합니다.
+     */
+    const Engine::FNavMeshBuildSettings& Engine::FNavMesh::GetBuildSettings() const {
+        return mBuildSettings;
+    }
+
+    /**
+     * @brief 이 내비메시를 구울 때 쓴 설정을 기록합니다.
+     */
+    void Engine::FNavMesh::SetBuildSettings(const Engine::FNavMeshBuildSettings& Settings) {
+        mBuildSettings = Settings;
     }
 
     /**
@@ -430,6 +594,36 @@ namespace Engine {
         Archive.Serialize("MaxSearchNodes", MaxSearchNodes);
         Archive.Serialize("Origin", Origin);
         Archive.Serialize("TileWidth", TileWidth);
+
+        // 구울 때 쓴 설정입니다. 기록하기 전에 저장한 데이터에는 없으므로, 없으면 기본값을 그대로 둡니다.
+        if ((Archive.IsLoading() ? Archive.HasField("Settings") : mNavMesh != nullptr) && Archive.BeginObject("Settings")) {
+            float CellSize{mBuildSettings.mCellSize.GetBase()};
+            float CellHeight{mBuildSettings.mCellHeight.GetBase()};
+            float AgentRadius{mBuildSettings.mAgentRadius.GetBase()};
+            float AgentHeight{mBuildSettings.mAgentHeight.GetBase()};
+            float AgentMaxClimb{mBuildSettings.mAgentMaxClimb.GetBase()};
+            float AgentMaxSlope{Core::Math::ToDegrees(mBuildSettings.mAgentMaxSlope)};
+            Uint32 TileSize{mBuildSettings.mTileSize};
+
+            Archive.Serialize("CellSize", CellSize);
+            Archive.Serialize("CellHeight", CellHeight);
+            Archive.Serialize("AgentRadius", AgentRadius);
+            Archive.Serialize("AgentHeight", AgentHeight);
+            Archive.Serialize("AgentMaxClimb", AgentMaxClimb);
+            Archive.Serialize("AgentMaxSlope", AgentMaxSlope);
+            Archive.Serialize("TileSize", TileSize);
+            Archive.EndObject();
+
+            if (Archive.IsLoading() && !Archive.HasError()) {
+                mBuildSettings.mCellSize = Core::FLength::FromBase(CellSize);
+                mBuildSettings.mCellHeight = Core::FLength::FromBase(CellHeight);
+                mBuildSettings.mAgentRadius = Core::FLength::FromBase(AgentRadius);
+                mBuildSettings.mAgentHeight = Core::FLength::FromBase(AgentHeight);
+                mBuildSettings.mAgentMaxClimb = Core::FLength::FromBase(AgentMaxClimb);
+                mBuildSettings.mAgentMaxSlope = Core::Literals::operator""_deg(static_cast<long double>(AgentMaxSlope));
+                mBuildSettings.mTileSize = TileSize;
+            }
+        }
 
         Uint32 Count{static_cast<Uint32>(Saved.size())};
         Core::TArray<Engine::FNavTileData> Tiles{};

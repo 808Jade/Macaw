@@ -858,6 +858,12 @@ namespace Editor {
         bool IsClothDebugDrawEnabled() const;
 
         /**
+         * @brief 내비메시를 뷰포트에 표시하도록 켜 두었는지 반환합니다.
+         * @return 켜져 있으면 true입니다. PIE 뷰포트가 이 값을 따라 내비메시를 그립니다.
+         */
+        bool IsNavMeshShown() const;
+
+        /**
          * @brief 컴포넌트 천 시뮬레이션 결과를 뷰포트에 그릴지 설정합니다.
          * @param[in] Enable 그릴지 지정합니다.
          */

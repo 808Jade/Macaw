@@ -30,8 +30,11 @@ namespace Engine {
 
         /**
          * @brief 벽에서 띄울 캐릭터 반지름입니다.
+         * @details 캡슐 반지름 0.3 m에 PhysX 캐릭터 컨트롤러의 접촉 여유(contactOffset) 0.02 m를 더한 값입니다.
+         * 컨트롤러는 이 거리 안으로 들어가지 못하므로, 내비메시가 이보다 가까운 곳까지 길을 내면 가장자리에서 막혀 비비게 됩니다.
+         * 침식은 칸 단위로 올림하므로 실제로는 0.4 m(4칸)를 깎습니다.
          */
-        Core::FLength mAgentRadius{Core::Literals::operator""_m(0.3L)};
+        Core::FLength mAgentRadius{Core::Literals::operator""_m(0.32L)};
 
         /**
          * @brief 지나갈 수 있는 최소 천장 높이인 캐릭터 키입니다.

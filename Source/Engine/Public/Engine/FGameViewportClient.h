@@ -10,6 +10,7 @@
 #include "Core/Input.h"
 #include "Engine/FWorldHandle.h"
 #include "Engine/FSceneView.h"
+#include "Engine/Navigation/FNavMeshDebugGeometry.h"
 
 namespace Engine {
 
@@ -64,6 +65,13 @@ namespace Engine {
         void SetPhysicsBodiesView(bool Enabled, float LineThickness);
 
         /**
+         * @brief 월드의 내비메시를 뷰포트에 겹쳐 그릴지 설정합니다.
+         * @param[in] Enabled true이면 매 프레임 현재 내비메시를 그립니다. 실행 중에 타일이 바뀌면 바뀐 모양을 따라갑니다.
+         * @param[in] LineThickness 선 굵기의 기준값입니다.
+         */
+        void SetNavMeshView(bool Enabled, float LineThickness);
+
+        /**
          * @brief 게임 뷰포트가 연결된 월드에 프레임 입력을 전달합니다.
          * @param[in] Input 키·마우스 상태를 조회할 공통 입력입니다.
          * @param[in] DeltaTime 프레임에서 진행할 초 단위 시간입니다.
@@ -91,6 +99,26 @@ namespace Engine {
         Engine::FWorldHandle mWorld{};
         bool mShowDepthOfField{true};
         float mPhysicsBodyLineThickness{};
+
+        /**
+         * @brief 내비메시를 겹쳐 그릴 선 굵기이며, 0이면 그리지 않습니다.
+         */
+        float mNavMeshLineThickness{};
+
+        /**
+         * @brief 마지막으로 그린 내비메시의 월드입니다. 월드가 바뀌면 형상을 다시 만듭니다.
+         */
+        Engine::FWorldHandle mNavMeshWorld{};
+
+        /**
+         * @brief mNavMeshGeometry를 만들 때의 내비메시 번호입니다. 번호가 달라지면 형상을 다시 만듭니다.
+         */
+        Uint32 mNavMeshRevision{};
+
+        /**
+         * @brief 마지막으로 만든 내비메시 도형이며, 번호가 같은 동안 재사용합니다.
+         */
+        Engine::FNavMeshDebugGeometry mNavMeshGeometry{};
     };
 
 }
