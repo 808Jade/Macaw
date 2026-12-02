@@ -188,6 +188,14 @@ namespace Renderer {
         void UploadCloth(Renderer::FScenePrimitive& Primitive);
 
         /**
+         * @brief LandscapeComponent 메시의 정점마다 LOD 모핑 대상을 만들어 GPU에 올리고 모핑 상수 버퍼를 준비합니다.
+         * @details 메시 데이터는 같은 메시 객체에서 다시 만들어질 수 있으므로 프록시를 받을 때마다 다시 만듭니다. 이동만 바뀌면 다시 만들지 않습니다.
+         *          LandscapeComponent가 아니거나 만들지 못하면 두 버퍼를 비우며, 렌더러는 모핑 없이 정수 LOD로 그립니다.
+         * @param Primitive 갱신할 프리미티브입니다.
+         */
+        void UploadLandscapeMorph(Renderer::FScenePrimitive& Primitive);
+
+        /**
          * @brief 프록시가 그림자 깊이 패스에 그려지는 캐스터인지 검사합니다.
          * @param[in] Proxy 검사할 프리미티브 프록시입니다.
          * @return 그림자를 드리우는 메시 프리미티브이면 true입니다.

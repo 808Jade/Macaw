@@ -7,8 +7,10 @@
 #pragma once
 
 #include "Core/ReflectionMacros.h"
+#include "Asset/FLandscapeMeshBuilder.h"
 #include "Engine/FPrimitiveSceneProxy.h"
 #include "FClothConstants.h"
+#include "FLandscapeMorphConstants.h"
 #include "FObjectConstants.h"
 #include "RenderCore/TConstantBuffer.h"
 #include "RenderCore/TStructuredBuffer.h"
@@ -34,6 +36,11 @@ namespace Renderer {
          * @brief 천 에셋 하나의 입자 위치와 법선 버퍼입니다.
          */
         using FClothParticleBuffer = RenderCore::TStructuredBuffer<Renderer::FClothParticleGpu>;
+
+        /**
+         * @brief LandscapeComponent 정점마다 LOD 모핑 대상을 담는 버퍼입니다.
+         */
+        using FLandscapeMorphBuffer = RenderCore::TStructuredBuffer<Asset::FLandscapeMorphVertex>;
 
         /**
          * @brief 천 에셋 하나를 그릴 때 정점 셰이더에 넘기는 GPU 자원입니다.
@@ -84,6 +91,17 @@ namespace Renderer {
          * @brief 마지막으로 GPU에 업로드한 천 결과 개정입니다.
          */
         Core::FRevision mUploadedClothRevision{};
+
+        /**
+         * @brief LandscapeComponent 정점마다 다음 LOD에서 놓일 높이와 법선을 메시 정점 순서로 담은 구조화 버퍼입니다.
+         * @details 프록시를 받을 때 메시에서 한 번 만들며, LandscapeComponent가 아니거나 만들지 못했으면 비어 있고 모핑 없이 그립니다.
+         */
+        FLandscapeMorphBuffer mLandscapeMorphVertices{};
+
+        /**
+         * @brief 이번 뷰의 LOD와 모핑 비율입니다. 렌더러가 뷰마다 LOD를 고른 뒤 갱신합니다.
+         */
+        RenderCore::TConstantBuffer<Renderer::FLandscapeMorphConstants> mLandscapeMorphConstants{};
     };
 
 }

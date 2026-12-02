@@ -1334,9 +1334,10 @@ namespace Renderer {
     /**
      * @brief 머티리얼별 GPU 파이프라인을 반환합니다.
      */
-    Renderer::FMaterialPipeline* Renderer::FRenderer::GetMaterialPipeline(const Asset::UMaterial& Material, Engine::EViewMode Mode, bool Skinned, bool ReceiveShadows, bool Cloth, bool ParticleMesh) {
+    Renderer::FMaterialPipeline* Renderer::FRenderer::GetMaterialPipeline(const Asset::UMaterial& Material, Engine::EViewMode Mode, bool Skinned, bool ReceiveShadows, bool Cloth, bool ParticleMesh, bool Landscape) {
         Cloth = Cloth && Skinned;
         ParticleMesh = ParticleMesh && !Skinned;
+        Landscape = Landscape && !Skinned && !ParticleMesh;
 
         if (Engine::IsBufferVisualization(Mode) && Mode != Engine::EViewMode::WorldNormal && Mode != Engine::EViewMode::SceneDepth) {
             Mode = Engine::EViewMode::Lit_Phong;
@@ -1362,7 +1363,7 @@ namespace Renderer {
         const Renderer::EMeshPass Pass{Translucent ? Renderer::EMeshPass::TranslucencyMeshPass : Renderer::EMeshPass::OpaqueMeshPass};
         const bool Instanced{!Skinned};
         const auto ShaderHandle{Shader->GetHandle()};
-        const Core::FString Key{Shader->GetGuid().ToString() + "|" + std::to_string(ShaderHandle.mIndex) + ":" + std::to_string(ShaderHandle.mGeneration) + "|" + ShaderPath + "|" + Shader->GetEntryPoint() + (Shader->WritesGBuffer() ? "|GBuffer" : "|Forward") + (Material.IsTwoSided() ? "|TwoSided" : "|OneSided") + "|" + std::to_string(static_cast<Uint32>(PixelMode)) + (NormalMap ? "|NormalMap" : "|VertexNormal") + (Skinned ? "|Skinned" : ParticleMesh ? "|ParticleMesh" : "|Static") + (Cloth ? "|Cloth" : "") + (Shadowed ? "|Shadowed" : "|Unshadowed") + (Translucent ? "|Translucent" : "|Opaque")};
+        const Core::FString Key{Shader->GetGuid().ToString() + "|" + std::to_string(ShaderHandle.mIndex) + ":" + std::to_string(ShaderHandle.mGeneration) + "|" + ShaderPath + "|" + Shader->GetEntryPoint() + (Shader->WritesGBuffer() ? "|GBuffer" : "|Forward") + (Material.IsTwoSided() ? "|TwoSided" : "|OneSided") + "|" + std::to_string(static_cast<Uint32>(PixelMode)) + (NormalMap ? "|NormalMap" : "|VertexNormal") + (Skinned ? "|Skinned" : ParticleMesh ? "|ParticleMesh" : "|Static") + (Cloth ? "|Cloth" : "") + (Landscape ? "|Landscape" : "") + (Shadowed ? "|Shadowed" : "|Unshadowed") + (Translucent ? "|Translucent" : "|Opaque")};
         const auto Existing{mMaterialPipelines.find(Key)};
 
         if (Existing != mMaterialPipelines.end()) {
@@ -1398,6 +1399,11 @@ namespace Renderer {
 
         if (ParticleMesh) {
             VertexDescription.mMacros.push_back({"MACAW_PARTICLE_COLOR", "1"});
+        }
+
+        // LandscapeComponent는 정점을 다음 LOD 위치로 옮기는 LOD 모핑 코드를 함께 컴파일합니다.
+        if (Landscape) {
+            VertexDescription.mMacros.push_back({"MacawLandscape", "1"});
         }
 
         if (PixelMode == Engine::EViewMode::Lit_Gouraud) {
@@ -1482,10 +1488,11 @@ namespace Renderer {
     /**
      * @brief 그림자 아틀라스 깊이 패스에 사용할 깊이 전용 파이프라인을 반환합니다.
      */
-    Renderer::FMaterialPipeline* Renderer::FRenderer::GetDepthPipeline(bool Skinned, bool Cloth) {
+    Renderer::FMaterialPipeline* Renderer::FRenderer::GetDepthPipeline(bool Skinned, bool Cloth, bool Landscape) {
         Cloth = Cloth && Skinned;
+        Landscape = Landscape && !Skinned;
 
-        const Core::FString Key{Skinned ? (Cloth ? "shaders/depth.hlsl|depth|skinned|cloth" : "shaders/depth.hlsl|depth|skinned") : "shaders/depth.hlsl|depth"};
+        const Core::FString Key{Skinned ? (Cloth ? "shaders/depth.hlsl|depth|skinned|cloth" : "shaders/depth.hlsl|depth|skinned") : Landscape ? "shaders/depth.hlsl|depth|landscape" : "shaders/depth.hlsl|depth"};
         const auto Existing{mMaterialPipelines.find(Key)};
 
         if (Existing != mMaterialPipelines.end()) {
@@ -1504,6 +1511,12 @@ namespace Renderer {
         if (Cloth) {
             Description.mMacros.push_back({"MacawCloth", "1"});
         }
+
+        // LandscapeComponent의 그림자도 베이스 패스와 같이 LOD 모핑한 모양으로 그립니다.
+        if (Landscape) {
+            Description.mMacros.push_back({"MacawLandscape", "1"});
+        }
+
         Description.mEntryPoint = "VertexMain";
         Description.mTargetProfile = "vs_5_0";
 
@@ -1814,8 +1827,8 @@ namespace Renderer {
 
         mLandscapeLODs.clear();
 
-        // 지형마다 (컴포넌트 X, Y) → LOD 표이며, 변의 LOD를 정할 때 이웃 LOD를 찾는 데 씁니다.
-        Core::TMap<Core::FGuid, Core::TMap<Uint64, Uint32>, Core::FGuidHash> ComponentLODs{};
+        // 지형마다 (컴포넌트 X, Y) → 실수 LOD 표이며, 변의 LOD와 모핑 비율을 정할 때 이웃 LOD를 찾는 데 씁니다.
+        Core::TMap<Core::FGuid, Core::TMap<Uint64, float>, Core::FGuidHash> ComponentLODs{};
 
         const auto MakeCoordinateKey{[](Uint32 X, Uint32 Y) {
             return (static_cast<Uint64>(X) << 32) | Y;
@@ -1841,10 +1854,10 @@ namespace Renderer {
             }
 
             const auto Frozen{mFrozenLandscapeLODs.find(Primitive.mProxy.mId)};
-            Uint32 LOD{};
+            float LOD{};
 
             if (Landscape.mForcedLOD < 0 && Landscape.mFreezeLOD && Frozen != mFrozenLandscapeLODs.end()) {
-                LOD = std::min(Frozen->second, LODCount - 1);
+                LOD = std::min(Frozen->second, static_cast<float>(LODCount - 1));
             } else {
                 LOD = Renderer::LandscapeLOD::SelectLOD(Landscape, View, Primitive.mProxy.mBounds, LODCount);
 
@@ -1856,9 +1869,18 @@ namespace Renderer {
                 }
             }
 
-            const auto [X, Y]{GetComponentCoordinate(Landscape)};
+            // 모핑을 끄면 소수부를 버려 정수 LOD로만 그리므로 LOD가 바뀌는 순간 모양이 튑니다.
+            if (!Landscape.mMorphLOD) {
+                LOD = std::floor(LOD);
+            }
 
-            mLandscapeLODs.insert_or_assign(Primitive.mProxy.mId, Asset::FLandscapeComponentLOD::MakeUniform(LOD));
+            const auto [X, Y]{GetComponentCoordinate(Landscape)};
+            Asset::FLandscapeComponentLOD ComponentLOD{Asset::FLandscapeComponentLOD::MakeUniform(std::min(static_cast<Uint32>(LOD), LODCount - 1))};
+
+            ComponentLOD.mMorphAlpha = LOD - static_cast<float>(ComponentLOD.mLOD);
+            ComponentLOD.mEdgeMorphAlphas = {ComponentLOD.mMorphAlpha, ComponentLOD.mMorphAlpha, ComponentLOD.mMorphAlpha, ComponentLOD.mMorphAlpha};
+
+            mLandscapeLODs.insert_or_assign(Primitive.mProxy.mId, ComponentLOD);
             ComponentLODs[Landscape.mLandscapeId][MakeCoordinateKey(X, Y)] = LOD;
         }
 
@@ -1875,18 +1897,23 @@ namespace Renderer {
             }
 
             const Engine::FLandscapeSceneProxyData& Landscape{*Primitive.mProxy.mLandscape};
-            const Core::TMap<Uint64, Uint32>& Neighbors{ComponentLODs[Landscape.mLandscapeId]};
+            const Core::TMap<Uint64, float>& Neighbors{ComponentLODs[Landscape.mLandscapeId]};
             const auto [X, Y]{GetComponentCoordinate(Landscape)};
             Asset::FLandscapeComponentLOD& LOD{Entry->second};
+            const float OwnLOD{Neighbors.at(MakeCoordinateKey(X, Y))};
 
-            // 이웃이 없는 지형 바깥쪽 변은 내 LOD를 그대로 둡니다.
+            // 이웃이 없는 지형 바깥쪽 변은 내 LOD와 모핑 비율을 그대로 둡니다.
             const auto StitchEdge{[&](Index_t Edge, bool HasNeighbor, Uint32 NeighborX, Uint32 NeighborY) {
                 if (!HasNeighbor) {
                     return;
                 }
 
                 if (const auto Neighbor{Neighbors.find(MakeCoordinateKey(NeighborX, NeighborY))}; Neighbor != Neighbors.end()) {
-                    LOD.mEdgeLODs[Edge] = std::max(LOD.mLOD, Neighbor->second);
+                    // 양쪽이 같은 두 실수의 max를 쓰므로 변의 LOD와 모핑 비율이 같아 모핑 중에도 경계 정점이 같은 높이에 놓입니다.
+                    const float EdgeLOD{std::max(OwnLOD, Neighbor->second)};
+
+                    LOD.mEdgeLODs[Edge] = std::max(LOD.mLOD, static_cast<Uint32>(EdgeLOD));
+                    LOD.mEdgeMorphAlphas[Edge] = EdgeLOD - static_cast<float>(LOD.mEdgeLODs[Edge]);
                 }
             }};
 
@@ -1894,6 +1921,25 @@ namespace Renderer {
             StitchEdge(FEdge::EdgeMaxX, true, X + 1, Y);
             StitchEdge(FEdge::EdgeMinY, Y > 0, X, Y - 1);
             StitchEdge(FEdge::EdgeMaxY, true, X, Y + 1);
+        }
+
+        // 3단계: 그림자 맵을 포함한 이번 뷰의 모든 메시 패스가 읽을 모핑 상수를 프리미티브마다 한 번 올립니다.
+        for (const Renderer::FScenePrimitive& Primitive : Scene.GetPrimitives()) {
+            const auto Entry{mLandscapeLODs.find(Primitive.mProxy.mId)};
+
+            if (Entry == mLandscapeLODs.end() || !Primitive.mLandscapeMorphConstants.IsCreated()) {
+                continue;
+            }
+
+            const Asset::FLandscapeComponentLOD& LOD{Entry->second};
+            Renderer::FLandscapeMorphConstants Constants{};
+
+            Constants.mEdgeLODs = LOD.mEdgeLODs;
+            Constants.mEdgeMorphAlphas = LOD.mEdgeMorphAlphas;
+            Constants.mLOD = LOD.mLOD;
+            Constants.mMorphAlpha = LOD.mMorphAlpha;
+
+            Primitive.mLandscapeMorphConstants.Update(mContext.Get(), Constants);
         }
     }
 
@@ -2014,6 +2060,7 @@ namespace Renderer {
         Asset::UMaterial* LastMaterial{};
         Asset::UStaticMesh* LastMesh{};
         const RenderCore::TIndexBuffer<Uint32>* LastLandscapeIndexBuffer{};
+        const Renderer::FScenePrimitive* LastLandscapeMorphPrimitive{};
         Uint32 LastStencil{};
         Uint32 DrawCalls{};
 
@@ -2131,6 +2178,14 @@ namespace Renderer {
                 LastLandscapeIndexBuffer = Command.mLandscapeIndexBuffer;
             }
 
+            // LOD 모핑은 정점별 모핑 대상(t13)과 이번 뷰의 LOD·모핑 비율(b7)을 LandscapeMorph.hlsli에 연결합니다.
+            if (Command.mLandscapeMorph && LastLandscapeMorphPrimitive != Command.mPrimitive) {
+                Command.mPrimitive->mLandscapeMorphVertices.Bind(mContext.Get(), RenderCore::EShaderStage::Vertex, 13);
+                Command.mPrimitive->mLandscapeMorphConstants.Bind(mContext.Get(), RenderCore::EShaderStage::Vertex, 7);
+
+                LastLandscapeMorphPrimitive = Command.mPrimitive;
+            }
+
             const UINT FirstIndex{static_cast<UINT>(Command.mFirstIndex)};
 
             if (Command.mPipeline->IsInstanced()) {
@@ -2155,6 +2210,8 @@ namespace Renderer {
         Asset::USkeletalMesh::UnbindClothVertices(mContext.Get(), 11);
         Renderer::FScenePrimitive::FClothParticleBuffer::Unbind(mContext.Get(), RenderCore::EShaderStage::Vertex, 12);
         RenderCore::TConstantBuffer<Renderer::FClothConstants>::Unbind(mContext.Get(), RenderCore::EShaderStage::Vertex, 5);
+        Renderer::FScenePrimitive::FLandscapeMorphBuffer::Unbind(mContext.Get(), RenderCore::EShaderStage::Vertex, 13);
+        RenderCore::TConstantBuffer<Renderer::FLandscapeMorphConstants>::Unbind(mContext.Get(), RenderCore::EShaderStage::Vertex, 7);
 
 
         if (SurfacePass) {
