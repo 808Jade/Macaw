@@ -156,6 +156,16 @@ namespace PhysicsRuntime {
         bool InitBody(const PhysicsRuntime::UBodySetup& Setup, const FTransform& Transform, Engine::UPrimitiveComponent* OwnerComponent, PhysicsRuntime::FPhysicsScene& Scene, const PhysicsRuntime::FInitBodySpawnParams& SpawnParams);
 
         /**
+         * @brief 외부에서 소유한 PhysX 강체(예: 캐릭터 컨트롤러 내부 액터)를 바디 인스턴스에 비소유로 연결해 겹침 쿼리에 참여시킵니다.
+         * @param[in,out] Actor 소유권을 가져오지 않고 연결할 PhysX 강체입니다.
+         * @param[in] OwnerComponent 바디를 소유하는 컴포넌트이며, 주소만 보관합니다.
+         * @param[in,out] Scene 강체가 속한 초기화된 물리 장면입니다.
+         * @return 연결했으면 true입니다.
+         * @note TermBody에서 Actor를 해제하지 않고 userData 연결만 끊습니다.
+         */
+        bool BindExternalActor(physx::PxRigidActor& Actor, Engine::UPrimitiveComponent* OwnerComponent, PhysicsRuntime::FPhysicsScene& Scene);
+
+        /**
          * @brief 실제 바디를 장면에서 제거하고 해제합니다.
          * @note 바디가 없으면 아무 일도 하지 않습니다.
          */
@@ -563,6 +573,11 @@ namespace PhysicsRuntime {
          * @brief 이 객체가 단독 소유하는 PhysX 강체입니다.
          */
         std::unique_ptr<physx::PxRigidActor, PhysicsRuntime::FPhysXRelease> mActor{};
+
+        /**
+         * @brief 외부 객체(예: PxCapsuleController)가 소유하고 이 바디가 비소유로 참조하는 PhysX 강체입니다.
+         */
+        physx::PxRigidActor* mExternalActor{};
 
         /**
          * @brief 강체를 추가한 물리 장면이며, 바디가 해제될 때까지 유지됩니다.

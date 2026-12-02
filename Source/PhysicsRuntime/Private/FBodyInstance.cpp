@@ -299,10 +299,38 @@ namespace PhysicsRuntime {
     }
 
     /**
+     * @brief 외부에서 소유한 PhysX 강체를 비소유로 연결해 겹침 쿼리에 참여시킵니다.
+     */
+    bool PhysicsRuntime::FBodyInstance::BindExternalActor(physx::PxRigidActor& Actor, Engine::UPrimitiveComponent* OwnerComponent, PhysicsRuntime::FPhysicsScene& Scene) {
+        TermBody();
+
+        if (!Scene.IsInitialized()) {
+            return false;
+        }
+
+        Actor.userData = this;
+        mExternalActor = &Actor;
+        mScene = &Scene;
+        mOwnerComponent = OwnerComponent;
+
+        ApplyCollisionSettings();
+
+        return true;
+    }
+
+    /**
      * @brief 실제 바디를 장면에서 제거하고 해제합니다.
      */
     void PhysicsRuntime::FBodyInstance::TermBody() {
         UnregisterVehicle(mScene, *this);
+
+        if (mExternalActor != nullptr) {
+            if (mExternalActor->userData == this) {
+                mExternalActor->userData = nullptr;
+            }
+            mExternalActor = nullptr;
+        }
+
         mActor.reset();
         mScene = nullptr;
         mOwnerComponent = nullptr;
@@ -312,7 +340,7 @@ namespace PhysicsRuntime {
      * @brief 실제 바디가 있는지 반환합니다.
      */
     bool PhysicsRuntime::FBodyInstance::IsValidBodyInstance() const {
-        return mActor != nullptr;
+        return mActor != nullptr || mExternalActor != nullptr;
     }
 
     /**
@@ -359,7 +387,7 @@ namespace PhysicsRuntime {
      * @brief PhysX 강체를 반환합니다.
      */
     physx::PxRigidActor* PhysicsRuntime::FBodyInstance::GetPxRigidActor() const {
-        return mActor.get();
+        return mActor != nullptr ? mActor.get() : mExternalActor;
     }
 
     /**
@@ -521,17 +549,19 @@ namespace PhysicsRuntime {
     bool PhysicsRuntime::FBodyInstance::OverlapMulti(Core::TArray<FBodyInstance*>& OutOverlaps) const {
         OutOverlaps.clear();
 
-        if (mActor == nullptr || mScene == nullptr || mScene->GetScene() == nullptr || !IsQueryCollisionEnabled()) {
+        physx::PxRigidActor* Actor{GetPxRigidActor()};
+
+        if (Actor == nullptr || mScene == nullptr || mScene->GetScene() == nullptr || !IsQueryCollisionEnabled()) {
             return false;
         }
 
         const Core::FScopedStatTimer StatTimer{PhysicsRuntime::PhysicsStats::OverlapQueryTime};
         PhysicsRuntime::PhysicsStats::OverlapQueries.Add();
 
-        Core::TArray<physx::PxShape*> Shapes(mActor->getNbShapes());
-        mActor->getShapes(Shapes.data(), static_cast<physx::PxU32>(Shapes.size()));
+        Core::TArray<physx::PxShape*> Shapes(Actor->getNbShapes());
+        Actor->getShapes(Shapes.data(), static_cast<physx::PxU32>(Shapes.size()));
 
-        const physx::PxTransform ActorPose{mActor->getGlobalPose()};
+        const physx::PxTransform ActorPose{Actor->getGlobalPose()};
         // 합친 응답이 Overlap인 강체만 터치로 받고, Block은 겹침이 아니라 막힘이므로 뺍니다.
         const PhysicsRuntime::FIgnoreBodyPredicate NoIgnore{};
         FResponseQueryFilter Callback{*this, physx::PxQueryHitType::eNONE, physx::PxQueryHitType::eTOUCH, NoIgnore};
@@ -553,7 +583,7 @@ namespace PhysicsRuntime {
             for (physx::PxU32 Index{}; Index < Buffer.getNbTouches(); ++Index) {
                 const physx::PxRigidActor* OtherActor{Buffer.getTouch(Index).actor};
 
-                if (OtherActor == nullptr || OtherActor == mActor.get()) {
+                if (OtherActor == nullptr || OtherActor == Actor) {
                     continue;
                 }
 
@@ -869,14 +899,29 @@ namespace PhysicsRuntime {
      * @brief 충돌 참여 방식과 응답을 실제 바디의 모든 형상 플래그와 필터 데이터에 반영합니다.
      */
     void PhysicsRuntime::FBodyInstance::ApplyCollisionSettings() const {
+        const physx::PxU32 Response{static_cast<physx::PxU32>(mCollisionResponse)};
+
         if (mActor == nullptr) {
+            if (mExternalActor == nullptr) {
+                return;
+            }
+
+            // 외부 강체(예: PxCapsuleController)는 시뮬레이션 플래그를 건드리지 않고 쿼리 응답만 맞춥니다.
+            Core::TArray<physx::PxShape*> Shapes(mExternalActor->getNbShapes());
+            mExternalActor->getShapes(Shapes.data(), static_cast<physx::PxU32>(Shapes.size()));
+
+            for (physx::PxShape* Shape : Shapes) {
+                physx::PxFilterData QueryFilter{Shape->getQueryFilterData()};
+                QueryFilter.word0 = Response;
+                Shape->setQueryFilterData(QueryFilter);
+            }
+
             return;
         }
 
         const bool Query{IsQueryCollisionEnabled()};
         const bool Simulation{mCollisionEnabled == PhysicsRuntime::ECollisionEnabled::PhysicsOnly || mCollisionEnabled == PhysicsRuntime::ECollisionEnabled::QueryAndPhysics};
         // 시뮬레이션 필터 셰이더와 쿼리 필터가 word0의 응답을 읽어 두 바디 중 약한 응답을 씁니다.
-        const physx::PxU32 Response{static_cast<physx::PxU32>(mCollisionResponse)};
         Core::TArray<physx::PxShape*> Shapes(mActor->getNbShapes());
         mActor->getShapes(Shapes.data(), static_cast<physx::PxU32>(Shapes.size()));
 
