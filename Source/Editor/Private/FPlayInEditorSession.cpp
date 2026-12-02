@@ -101,6 +101,7 @@ namespace Editor {
         const Editor::FEditorViewportClient* ViewportClient{mViewport->GetClient()};
         mGameClient.SetDepthOfFieldShowFlag(ViewportClient->GetShowFlags().mDepthOfField);
         mGameClient.SetPhysicsBodiesView(ViewportClient->GetViewMode() == Engine::EViewMode::PhysicsBodies, ViewportClient->GetLineThickness());
+        mGameClient.SetNavMeshView(mContext->IsNavMeshShown(), ViewportClient->GetLineThickness());
 
         Engine::UWorld* Source{mContext->GetWorld()};
         Core::TArray<std::pair<const CoreUObject::UObject*, CoreUObject::TObjectRef<CoreUObject::UObject>>> Originals{{Source, CoreUObject::MakeObjectRef(Source)}, {Source->GetPersistentLevel(), CoreUObject::MakeObjectRef(Source->GetPersistentLevel())}};
@@ -309,6 +310,8 @@ namespace Editor {
             const Editor::FEditorViewportClient* ViewportClient{mViewport->GetClient()};
             mGameClient.SetDepthOfFieldShowFlag(ViewportClient->GetShowFlags().mDepthOfField);
             mGameClient.SetPhysicsBodiesView(ViewportClient->GetViewMode() == Engine::EViewMode::PhysicsBodies, ViewportClient->GetLineThickness());
+            // navmesh show·hide를 PIE 중에도 바로 따라가도록 매 프레임 맞춥니다.
+            mGameClient.SetNavMeshView(mContext->IsNavMeshShown(), ViewportClient->GetLineThickness());
         }
 
         Engine::FWorldHandle Replacement{};

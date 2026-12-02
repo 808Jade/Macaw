@@ -30,8 +30,11 @@ namespace Engine {
 
         /**
          * @brief 벽에서 띄울 캐릭터 반지름입니다.
+         * @details 캡슐 반지름 0.3 m에 PhysX 캐릭터 컨트롤러의 접촉 여유(contactOffset) 0.02 m를 더한 값입니다.
+         * 컨트롤러는 이 거리 안으로 들어가지 못하므로, 내비메시가 이보다 가까운 곳까지 길을 내면 가장자리에서 막혀 비비게 됩니다.
+         * 침식은 칸 단위로 올림하므로 실제로는 0.4 m(4칸)를 깎습니다.
          */
-        Core::FLength mAgentRadius{Core::Literals::operator""_m(0.3L)};
+        Core::FLength mAgentRadius{Core::Literals::operator""_m(0.32L)};
 
         /**
          * @brief 지나갈 수 있는 최소 천장 높이인 캐릭터 키입니다.
@@ -53,6 +56,12 @@ namespace Engine {
          * @details 0이면 폴리곤 수에 맞춰 노드 부족으로 경로가 끊기지 않게 합니다. 길이 없을 때의 비용이나 메모리를 제한할 게임만 지정합니다.
          */
         Uint32 mMaxSearchNodes{};
+
+        /**
+         * @brief 타일 한 변의 복셀 수입니다.
+         * @details 작으면 타일이 많아져 경계에 드는 비용이 늘고, 크면 타일 하나의 정점 상한(65,534)에 걸릴 수 있습니다.
+         */
+        Uint32 mTileSize{128};
     };
 
 }
