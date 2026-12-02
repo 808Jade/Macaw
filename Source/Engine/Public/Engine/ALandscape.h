@@ -10,6 +10,7 @@
 #include "Core/Literals/QuantityTypes.h"
 #include "Core/Math/FTransform.h"
 #include "Core/Math/FVector.h"
+#include "Core/Math/FVector4.h"
 #include "Core/ReflectionMacros.h"
 #include "Core/Types.h"
 #include "Engine/AActor.h"
@@ -658,6 +659,49 @@ namespace Engine {
         Engine::FSplatSceneData GetSplatSceneData();
 
         /**
+         * @brief 스플랫 맵의 런타임 복사본을 만들어 이후 렌더에 쓰게 합니다.
+         * @details PIE·게임 월드에서만 만들며, 에디터 월드는 거부합니다. 원본 텍스처는 에디터와 PIE가 공유하므로 건드리지 않습니다.
+         *          복사본은 CPU 편집이 켜져 있어 PaintSplatTransfer로 고친 영역이 GPU에 바로 올라갑니다.
+         * @return 복사본이 있거나 새로 만들었으면 true입니다.
+         */
+        bool EnsureRuntimeSplatMap();
+
+        /**
+         * @brief 런타임 스플랫 복사본이 있는지 반환합니다.
+         */
+        bool HasRuntimeSplatMap() const;
+
+        /**
+         * @brief 월드 위치를 스플랫 맵 UV(하이트맵 전체 기준 0~1)로 바꿉니다.
+         * @param[in] WorldLocation 월드 위치이며 XY만 씁니다.
+         * @param[out] OutU 가로 UV를 받습니다.
+         * @param[out] OutV 세로 UV를 받습니다.
+         * @return 위치가 하이트맵 범위 안이면 true입니다.
+         */
+        bool WorldToSplatUV(const FVector& WorldLocation, float& OutU, float& OutV);
+
+        /**
+         * @brief 월드 위치의 스플랫 가중치(레이어 0~3, 0~1)를 이중선형으로 읽습니다.
+         * @details 런타임 복사본이 있으면 그것을, 없으면 원본 0단계 밉을 읽습니다.
+         * @param[in] WorldLocation 월드 위치입니다.
+         * @param[out] OutWeights x,y,z,w에 레이어 0,1,2,3 가중치를 받습니다.
+         * @return 읽었으면 true입니다.
+         */
+        bool SampleSplatWeights(const FVector& WorldLocation, FVector4& OutWeights);
+
+        /**
+         * @brief 월드 위치 주변의 가중치를 한 레이어에서 다른 레이어로 옮깁니다.
+         * @details 원 안 텍셀마다 smoothstep 감쇠를 곱한 만큼 FromLayer를 줄이고 ToLayer를 같은 양만큼 늘려 합을 유지합니다.
+         * @param[in] WorldLocation 중심 월드 위치입니다.
+         * @param[in] Radius 지형 로컬 길이 반지름입니다.
+         * @param[in] FromLayer 줄일 레이어 0~3입니다.
+         * @param[in] ToLayer 늘릴 레이어 0~3입니다.
+         * @param[in] Amount 중심에서 옮길 비율 0~1입니다.
+         * @return 런타임 복사본에 반영했으면 true입니다.
+         */
+        bool PaintSplatTransfer(const FVector& WorldLocation, Core::FLength Radius, Index_t FromLayer, Index_t ToLayer, float Amount);
+
+        /**
          * @brief 머티리얼이 없을 때 쓰는 SplatBasic 머티리얼을 처음 필요할 때 만들어 반환합니다.
          */
         Asset::UMaterial* GetFallbackMaterial() const;
@@ -981,6 +1025,11 @@ namespace Engine {
          * @brief 에셋 관리자가 있을 때 저장된 경로로 스플랫 텍스처를 한 번 읽었는지 나타냅니다.
          */
         bool mSplatTexturesResolved{};
+
+        /**
+         * @brief PIE·게임 중 편집하는 스플랫 맵 복사본이며 직렬화하지 않습니다. 소유는 이 액터입니다.
+         */
+        std::unique_ptr<Asset::UTexture2D> mRuntimeSplatMap{};
     };
 
 }
