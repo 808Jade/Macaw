@@ -23,6 +23,8 @@
 #include "Engine/Component/UBillboardComponent.h"
 #include "Engine/Component/UCameraComponent.h"
 #include "Engine/APlayerCameraManager.h"
+#include "Engine/AGameModeBase.h"
+#include "Engine/APlayerStart.h"
 #include "Core/Input.h"
 #include "Core/Math.h"
 #include "Engine/Component/UPrimitiveComponent.h"
@@ -78,7 +80,7 @@ namespace Engine {
         Shutdown();
     }
 
-    bool Engine::UWorld::OpenScene(const Core::FString& ScenePath) {
+    bool Engine::UWorld::OpenScene(const Core::FString& ScenePath, const Core::FString& PlayerStartTag) {
         if ((mWorldType != Engine::EWorldType::Game && mWorldType != Engine::EWorldType::PIE) || !mWorldHandle.IsValid() || !CanBeginActor() || mAssets == nullptr || ScenePath.empty() || ScenePath.find('\0') != Core::FString::npos) {
             return false;
         }
@@ -92,8 +94,48 @@ namespace Engine {
         }
 
         mPendingScenePath = ScenePath;
+        mPendingPlayerStartTag = PlayerStartTag;
 
         return true;
+    }
+
+    const Core::FString& Engine::UWorld::GetSpawnPlayerStartTag() const {
+        return mSpawnPlayerStartTag;
+    }
+
+    Engine::AGameModeBase* Engine::UWorld::GetAuthGameMode() const {
+        return CoreUObject::Cast<Engine::AGameModeBase>(ResolveActor(mAuthGameMode));
+    }
+
+    Engine::APlayerStart* Engine::UWorld::FindPlayerStart(const Core::FString& Tag) const {
+        if (const Engine::AGameModeBase* GameMode{GetAuthGameMode()}) {
+            return GameMode->FindPlayerStart(Tag);
+        }
+
+        if (mPersistentLevel == nullptr) {
+            return nullptr;
+        }
+
+        const Core::FString& EffectiveTag{!Tag.empty() ? Tag : mSpawnPlayerStartTag};
+        Engine::APlayerStart* Fallback{};
+
+        for (const auto& Actor : mPersistentLevel->GetActors()) {
+            auto* Start{CoreUObject::Cast<Engine::APlayerStart>(Actor.get())};
+
+            if (Start == nullptr || Start->IsPendingDestroy()) {
+                continue;
+            }
+
+            if (Fallback == nullptr) {
+                Fallback = Start;
+            }
+
+            if (!EffectiveTag.empty() && Start->GetPlayerStartTag() == EffectiveTag) {
+                return Start;
+            }
+        }
+
+        return Fallback;
     }
 
     /**
@@ -733,9 +775,14 @@ namespace Engine {
 
         mPendingActors.clear();
         mDirtyComponents.clear();
+        mPendingScenePath.clear();
+        mPendingPlayerStartTag.clear();
+        mSpawnPlayerStartTag.clear();
         mActiveCamera = {};
         mInputTarget = {};
         mPlayerCameraManager = {};
+        mAuthGameMode = {};
+        mSpawnedDefaultGameMode = false;
         mPersistentLevel.reset();
         mScene.reset();
     }
@@ -802,6 +849,32 @@ namespace Engine {
         // 액터의 BeginPlay에서 강체를 다룰 수 있도록 물리 장면을 먼저 만듭니다. 실패하면 물리 없이 진행합니다.
         CreatePhysicsScene();
 
+        // 액터의 BeginPlay에서 게임 모드를 조회할 수 있도록 먼저 연결하거나 기본 게임 모드를 만듭니다.
+        mAuthGameMode = {};
+        mSpawnedDefaultGameMode = false;
+
+        if (mPersistentLevel != nullptr) {
+            for (const auto& Actor : mPersistentLevel->GetActors()) {
+                if (auto* GameMode{CoreUObject::Cast<Engine::AGameModeBase>(Actor.get())}; GameMode != nullptr && !GameMode->IsPendingDestroy()) {
+                    mAuthGameMode = CoreUObject::MakeObjectRef(GameMode);
+                    break;
+                }
+            }
+
+            if (!mAuthGameMode.IsValid()) {
+                if (auto GameMode{CoreUObject::NewObject<Engine::AGameModeBase>()}; GameMode != nullptr && GameMode->InitializeDefaultComponents()) {
+                    GameMode->SetName("GameModeBase");
+
+                    const CoreUObject::TObjectRef<Engine::AGameModeBase> Handle{CoreUObject::MakeObjectRef(GameMode)};
+
+                    if (mPersistentLevel->AddActor(std::move(GameMode))) {
+                        mAuthGameMode = Handle;
+                        mSpawnedDefaultGameMode = true;
+                    }
+                }
+            }
+        }
+
         // 액터의 BeginPlay에서 카메라 관리자를 조회할 수 있도록 먼저 만듭니다.
         if (auto CameraManager{CoreUObject::NewObject<Engine::APlayerCameraManager>()}; CameraManager != nullptr && CameraManager->InitializeDefaultComponents() && mPersistentLevel != nullptr) {
             CameraManager->SetName("PlayerCameraManager");
@@ -846,6 +919,7 @@ namespace Engine {
      */
     void Engine::UWorld::EndPlay() {
         mPendingScenePath.clear();
+        mPendingPlayerStartTag.clear();
 
         if (mDispatchDepth != 0) {
             mEndPlayRequested = true;
@@ -871,6 +945,11 @@ namespace Engine {
             }
         }
 
+        if (mSpawnedDefaultGameMode) {
+            DestroyActor(mAuthGameMode);
+        }
+        mAuthGameMode = {};
+        mSpawnedDefaultGameMode = false;
         DestroyActor(mPlayerCameraManager);
         mPlayerCameraManager = {};
         mLuaRuntime.reset();

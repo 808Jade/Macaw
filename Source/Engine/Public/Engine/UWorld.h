@@ -54,6 +54,8 @@ namespace Engine {
     class UCameraComponent;
     class UPrimitiveComponent;
     class APlayerCameraManager;
+    class AGameModeBase;
+    class APlayerStart;
     struct FWorldHit;
 
     enum class EPrimitiveType : Uint8;
@@ -140,9 +142,29 @@ namespace Engine {
         /**
          * @brief 현재 월드의 다음 장면 전환을 예약합니다.
          * @param ScenePath 열도록 예약할 장면 파일 경로입니다.
+         * @param PlayerStartTag 전환된 목적지 장면에서 우선 선택할 APlayerStart 태그입니다.
          * @return 장면 전환 요청을 접수했으면 true입니다.
          */
-        bool OpenScene(const Core::FString& ScenePath);
+        bool OpenScene(const Core::FString& ScenePath, const Core::FString& PlayerStartTag = {});
+
+        /**
+         * @brief 현재 월드로 전환할 때 전달된 PlayerStart 태그를 반환합니다.
+         * @return 전환 시 지정한 태그이며, 지정하지 않았으면 비어 있습니다.
+         */
+        const Core::FString& GetSpawnPlayerStartTag() const;
+
+        /**
+         * @brief 실행 중인 월드의 게임 모드 액터를 반환합니다.
+         * @return 게임 모드의 비소유 주소이며, 실행 중이 아니면 nullptr입니다.
+         */
+        Engine::AGameModeBase* GetAuthGameMode() const;
+
+        /**
+         * @brief 지정한 태그 또는 전환 태그에 맞는 APlayerStart를 찾습니다.
+         * @param[in] Tag 우선 비교할 태그이며, 비어 있으면 월드의 전환 태그와 게임 모드 기본 태그를 사용합니다.
+         * @return 찾은 APlayerStart의 비소유 주소이며, 없으면 nullptr입니다.
+         */
+        Engine::APlayerStart* FindPlayerStart(const Core::FString& Tag = {}) const;
 
         /**
          * @brief 정지 상태의 Game 또는 PIE 월드에서 게임 생명주기를 시작합니다.
@@ -561,6 +583,16 @@ namespace Engine {
         Core::FString mPendingScenePath{};
 
         /**
+         * @brief 다음 장면 전환 시 목적지 월드에 전달할 APlayerStart 태그입니다.
+         */
+        Core::FString mPendingPlayerStartTag{};
+
+        /**
+         * @brief 이전 월드에서 전환될 때 전달받은 APlayerStart 태그입니다.
+         */
+        Core::FString mSpawnPlayerStartTag{};
+
+        /**
          * @brief 활성 카메라 컴포넌트의 비소유 객체 핸들입니다.
          */
         CoreUObject::TObjectRef<Engine::UCameraComponent> mActiveCamera{};
@@ -569,6 +601,16 @@ namespace Engine {
          * @brief 실행 중에만 영속 레벨에 존재하는 카메라 관리자 액터의 핸들입니다.
          */
         CoreUObject::TObjectRef<Engine::APlayerCameraManager> mPlayerCameraManager{};
+
+        /**
+         * @brief 실행 중인 월드의 게임 모드 액터 핸들입니다.
+         */
+        CoreUObject::TObjectRef<Engine::AGameModeBase> mAuthGameMode{};
+
+        /**
+         * @brief 레벨에 배치된 게임 모드가 없어 BeginPlay가 기본 게임 모드를 생성했는지 나타냅니다.
+         */
+        bool mSpawnedDefaultGameMode{};
 
         /**
          * @brief 프로젝트 에셋을 조회할 관리자의 비소유 주소입니다.

@@ -539,6 +539,7 @@ namespace Engine {
         }
 
         const Core::FString ScenePath{std::exchange(World->mPendingScenePath, Core::FString{})};
+        const Core::FString PlayerStartTag{std::exchange(World->mPendingPlayerStartTag, Core::FString{})};
         Asset::FAssetManager* Assets{World->GetAssets()};
         const auto Path{Assets != nullptr ? Assets->ResolvePath(Core::FilePath::FromUtf8(ScenePath), Error) : std::filesystem::path{}};
 
@@ -595,6 +596,7 @@ namespace Engine {
         }
 
         Engine::UWorld* NextWorld{GetWorld(Handle)};
+        NextWorld->mSpawnPlayerStartTag = PlayerStartTag;
 
         mUpdating = true;
 
