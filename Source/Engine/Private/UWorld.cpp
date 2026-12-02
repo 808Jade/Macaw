@@ -27,6 +27,7 @@
 #include "Core/Math.h"
 #include "Engine/Component/UPrimitiveComponent.h"
 #include "Engine/Collision/FHitResult.h"
+#include "Engine/ARecastNavMesh.h"
 #include "Engine/AStaticMeshActor.h"
 #include "Engine/ULevel.h"
 #include "Engine/FWorldHit.h"
@@ -673,14 +674,57 @@ namespace Engine {
             return false;
         }
 
-        return Engine::FNavMeshBuilder::Build(Geometry, Engine::FNavMeshBuildSettings{}, mNavMesh, Error);
+        Engine::FNavMesh NavMesh{};
+
+        if (!Engine::FNavMeshBuilder::Build(Geometry, Engine::FNavMeshBuildSettings{}, NavMesh, Error)) {
+            return false;
+        }
+
+        // 실패한 빌드가 빈 액터를 남기지 않게 성공한 뒤에 만듭니다.
+        Engine::ARecastNavMesh* Owner{FindNavMeshActor()};
+
+        if (Owner == nullptr) {
+            Owner = CoreUObject::Cast<Engine::ARecastNavMesh>(SpawnActor(Engine::ARecastNavMesh::StaticClass()));
+        }
+
+        if (Owner == nullptr) {
+            Error = "Cannot create the navigation mesh actor";
+
+            return false;
+        }
+
+        Owner->SetNavMesh(std::move(NavMesh));
+
+        return true;
+    }
+
+    /**
+     * @brief 영속 레벨에서 내비메시를 보관하는 첫 액터를 찾습니다.
+     */
+    Engine::ARecastNavMesh* Engine::UWorld::FindNavMeshActor() const {
+        if (mPersistentLevel == nullptr) {
+            return nullptr;
+        }
+
+        for (const auto& Actor : mPersistentLevel->GetActors()) {
+            auto* Found{CoreUObject::Cast<Engine::ARecastNavMesh>(Actor.get())};
+
+            if (Found != nullptr && !Found->IsPendingDestroy()) {
+                return Found;
+            }
+        }
+
+        return nullptr;
     }
 
     /**
      * @brief 월드의 내비메시를 반환합니다.
      */
     const Engine::FNavMesh& Engine::UWorld::GetNavMesh() const {
-        return mNavMesh;
+        static const Engine::FNavMesh Empty{};
+        const Engine::ARecastNavMesh* Owner{FindNavMeshActor()};
+
+        return Owner != nullptr ? Owner->GetNavMesh() : Empty;
     }
 
     /**
@@ -688,23 +732,24 @@ namespace Engine {
      */
     Engine::FNavPath Engine::UWorld::FindPath(const FVector& Start, const FVector& End) {
         // 실행 월드는 복제하거나 불러온 직후라 내비메시가 없으므로 처음 물을 때 만듭니다.
-        if (!mNavMesh.IsValid() && !mNavMeshBuildFailed) {
+        if (!GetNavMesh().IsValid() && !mNavMeshBuildFailed) {
             Core::FString Error{};
 
             if (BuildNavMesh(Error)) {
-                MACAW_LOG(LogWorld, Log, "Built the navigation mesh with {} polygons.", mNavMesh.GetPolygonCount());
+                MACAW_LOG(LogWorld, Log, "Built the navigation mesh with {} polygons.", GetNavMesh().GetPolygonCount());
             } else {
                 mNavMeshBuildFailed = true;
                 MACAW_LOG(LogWorld, Warning, "Cannot build the navigation mesh: {}", Error);
             }
         }
 
-        Engine::FNavPath Path{mNavMesh.FindPath(Start, End)};
+        const Engine::FNavMesh& NavMesh{GetNavMesh()};
+        Engine::FNavPath Path{NavMesh.FindPath(Start, End)};
 
         // 추종 스크립트가 반복해서 묻기 때문에 내비메시마다 한 번만 알립니다.
         if (Path.mSearchLimitReached && !mNavMeshSearchLimitWarned) {
             mNavMeshSearchLimitWarned = true;
-            MACAW_LOG(LogWorld, Warning, "A path was cut short by the navigation search limit ({} polygons).", mNavMesh.GetPolygonCount());
+            MACAW_LOG(LogWorld, Warning, "A path was cut short by the navigation search limit ({} polygons).", NavMesh.GetPolygonCount());
         }
 
         return Path;
@@ -795,8 +840,7 @@ namespace Engine {
         mTime = {};
         mTickCount = 0;
 
-        // 이전 실행 때의 형상으로 만든 내비메시가 남지 않게 비웁니다.
-        mNavMesh = Engine::FNavMesh{};
+        // 저장하거나 복제해 온 내비메시는 그대로 쓰고, 없으면 처음 물을 때 다시 시도합니다.
         mNavMeshBuildFailed = false;
 
         // 액터의 BeginPlay에서 강체를 다룰 수 있도록 물리 장면을 먼저 만듭니다. 실패하면 물리 없이 진행합니다.

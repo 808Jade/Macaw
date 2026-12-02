@@ -5,6 +5,7 @@
  */
 
 #include "Core/Types.h"
+#include "Core/Archive.h"
 #include "Engine/Navigation/FNavMesh.h"
 
 #include <recastnavigation/DetourAlloc.h>
@@ -14,7 +15,9 @@
 #include <recastnavigation/DetourStatus.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <string>
 #include <limits>
 #include <utility>
 
@@ -92,6 +95,99 @@ namespace Engine {
             const float Z{Start[2] + EdgeZ * Alpha - Point[2]};
 
             return X * X + Z * Z;
+        }
+
+        /**
+         * @brief 저장 형식의 번호입니다. 필드의 뜻이 바뀌면 올립니다.
+         */
+        constexpr Uint32 SaveVersion{1};
+
+        /**
+         * @brief 문자열 하나에 담는 최대 글자 수입니다. JSON 아카이브는 이보다 긴 문자열을 읽지 않습니다.
+         */
+        constexpr std::size_t TextChunkSize{4096};
+
+        /**
+         * @brief 바이트를 글자로 옮기는 Base64 표입니다. 씬은 JSON이라 바이트를 그대로 담지 못합니다.
+         */
+        constexpr char Base64Digits[]{"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"};
+
+        /**
+         * @brief 바이트를 Base64 문자열로 바꿉니다.
+         */
+        Core::FString EncodeBase64(const unsigned char* Data, std::size_t Size) {
+            Core::FString Text{};
+            Text.reserve((Size + 2) / 3 * 4);
+
+            for (std::size_t Index{}; Index < Size; Index += 3) {
+                const std::size_t Remaining{Size - Index};
+                const Uint32 Block{(static_cast<Uint32>(Data[Index]) << 16) | (Remaining > 1 ? static_cast<Uint32>(Data[Index + 1]) << 8 : 0u) | (Remaining > 2 ? static_cast<Uint32>(Data[Index + 2]) : 0u)};
+
+                Text.push_back(Base64Digits[(Block >> 18) & 63]);
+                Text.push_back(Base64Digits[(Block >> 12) & 63]);
+                Text.push_back(Remaining > 1 ? Base64Digits[(Block >> 6) & 63] : '=');
+                Text.push_back(Remaining > 2 ? Base64Digits[Block & 63] : '=');
+            }
+
+            return Text;
+        }
+
+        /**
+         * @brief Base64 문자열을 타일 데이터로 되돌립니다.
+         * @return 글자가 잘못되었거나 Detour 타일이 아니면 mData가 비어 있습니다.
+         */
+        Engine::FNavTileData DecodeTile(const Core::FString& Text) {
+            std::array<int, 256> Values{};
+            Values.fill(-1);
+
+            for (int Index{}; Index < 64; ++Index) {
+                Values[static_cast<unsigned char>(Base64Digits[Index])] = Index;
+            }
+
+            if (Text.empty() || Text.size() % 4 != 0) {
+                return {};
+            }
+
+            const std::size_t Padding{static_cast<std::size_t>(Text.back() == '=') + static_cast<std::size_t>(Text[Text.size() - 2] == '=')};
+            const std::size_t Size{Text.size() / 4 * 3 - Padding};
+
+            if (Size < sizeof(dtMeshHeader) || Size > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+                return {};
+            }
+
+            std::unique_ptr<unsigned char, Engine::FNavTileData::FDeleter> Data{static_cast<unsigned char*>(dtAlloc(Size, DT_ALLOC_PERM))};
+
+            if (Data == nullptr) {
+                return {};
+            }
+
+            Uint32 Buffer{};
+            int Bits{};
+            std::size_t Written{};
+
+            for (std::size_t Index{}; Index < Text.size() - Padding; ++Index) {
+                const int Value{Values[static_cast<unsigned char>(Text[Index])]};
+
+                if (Value < 0) {
+                    return {};
+                }
+
+                Buffer = (Buffer << 6) | static_cast<Uint32>(Value);
+                Bits += 6;
+
+                if (Bits >= 8) {
+                    Bits -= 8;
+                    Data.get()[Written++] = static_cast<unsigned char>(Buffer >> Bits);
+                }
+            }
+
+            const auto* Header{reinterpret_cast<const dtMeshHeader*>(Data.get())};
+
+            if (Written != Size || Header->magic != DT_NAVMESH_MAGIC || Header->version != DT_NAVMESH_VERSION) {
+                return {};
+            }
+
+            return Engine::FNavTileData{std::move(Data), static_cast<int>(Size)};
         }
 
         /**
@@ -299,8 +395,105 @@ namespace Engine {
 
         mNavMesh = std::move(NavMesh);
         mQueryContext = std::move(Context);
+        mMaxSearchNodes = MaxSearchNodes;
 
         return true;
+    }
+
+    /**
+     * @brief 타일 데이터와 탐색 설정을 저장하거나 불러옵니다.
+     */
+    void Engine::FNavMesh::Serialize(Core::FArchive& Archive) {
+        Uint32 Version{SaveVersion};
+        Uint32 MaxSearchNodes{mMaxSearchNodes};
+        FVector Origin{};
+        float TileWidth{};
+        Core::TArray<const dtMeshTile*> Saved{};
+
+        if (!Archive.IsLoading() && mNavMesh != nullptr) {
+            const dtNavMesh& NavMesh{*mNavMesh};
+            const dtNavMeshParams* Parameters{NavMesh.getParams()};
+            // 원점은 Recast 좌표 그대로 저장합니다.
+            Origin = FVector{Parameters->orig[0], Parameters->orig[1], Parameters->orig[2]};
+            TileWidth = Parameters->tileWidth;
+
+            for (int Index{}; Index < NavMesh.getMaxTiles(); ++Index) {
+                const dtMeshTile* Tile{NavMesh.getTile(Index)};
+
+                if (Tile != nullptr && Tile->header != nullptr) {
+                    Saved.push_back(Tile);
+                }
+            }
+        }
+
+        Archive.Serialize("Version", Version);
+        Archive.Serialize("MaxSearchNodes", MaxSearchNodes);
+        Archive.Serialize("Origin", Origin);
+        Archive.Serialize("TileWidth", TileWidth);
+
+        Uint32 Count{static_cast<Uint32>(Saved.size())};
+        Core::TArray<Engine::FNavTileData> Tiles{};
+        bool Usable{Version == SaveVersion};
+
+        if (!Archive.BeginArray("Tiles", Count)) {
+            return;
+        }
+
+        for (Uint32 Index{}; Index < Count && !Archive.HasError(); ++Index) {
+            if (!Archive.BeginObject(std::to_string(Index))) {
+                break;
+            }
+
+            Core::FString Text{};
+
+            if (!Archive.IsLoading()) {
+                Text = EncodeBase64(Saved[Index]->data, static_cast<std::size_t>(Saved[Index]->dataSize));
+            }
+
+            Uint32 ChunkCount{static_cast<Uint32>((Text.size() + TextChunkSize - 1) / TextChunkSize)};
+
+            if (Archive.BeginArray("Data", ChunkCount)) {
+                for (Uint32 Chunk{}; Chunk < ChunkCount && !Archive.HasError(); ++Chunk) {
+                    Core::FString Part{};
+
+                    if (!Archive.IsLoading()) {
+                        Part = Text.substr(static_cast<std::size_t>(Chunk) * TextChunkSize, TextChunkSize);
+                    }
+
+                    Archive.Serialize(std::to_string(Chunk), Part);
+
+                    if (Archive.IsLoading()) {
+                        Text += Part;
+                    }
+                }
+
+                Archive.EndArray();
+            }
+
+            Archive.EndObject();
+
+            if (Archive.IsLoading() && Usable) {
+                Tiles.push_back(DecodeTile(Text));
+                Usable = Tiles.back().mData != nullptr;
+            }
+        }
+
+        Archive.EndArray();
+
+        if (!Archive.IsLoading() || Archive.HasError()) {
+            return;
+        }
+
+        mNavMesh.reset();
+        mQueryContext.reset();
+
+        const float RecastOrigin[3]{Origin.x, Origin.y, Origin.z};
+        Core::FString Error{};
+
+        // 쓸 수 없는 데이터는 버립니다. 비어 있으면 첫 길찾기에서 다시 빌드합니다.
+        if (Usable && Tiles.size() == Count) {
+            SetTiles(RecastOrigin, TileWidth, std::move(Tiles), Error, MaxSearchNodes);
+        }
     }
 
     /**

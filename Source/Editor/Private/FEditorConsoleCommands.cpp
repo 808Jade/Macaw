@@ -123,7 +123,7 @@ namespace Editor {
                 AddLog("Expected plane, cube or sphere.");
             }
         }});
-        mConsoleCommands.Register({"navmesh", "[hide]", {"hide"}, [this](const Editor::FConsoleInvocation& Invocation) {
+        mConsoleCommands.Register({"navmesh", "[show|hide]", {"show", "hide"}, [this](const Editor::FConsoleInvocation& Invocation) {
             std::istringstream Input{Core::FString{Invocation.mArguments}};
             Core::FString Argument{};
             Core::FString Extra{};
@@ -131,6 +131,8 @@ namespace Editor {
 
             if (Argument.empty()) {
                 BuildNavMesh();
+            } else if (Argument == "show" && Extra.empty()) {
+                ShowNavMesh();
             } else if (Argument == "hide" && Extra.empty()) {
                 mShowNavMesh = false;
                 AddLog("navmesh: hidden.");
@@ -524,6 +526,26 @@ namespace Editor {
     }
 
     /**
+     * @brief 월드가 이미 가진 내비메시를 표시합니다.
+     */
+    void Editor::FEditorContext::ShowNavMesh() {
+        const Engine::UWorld* World{GetWorld()};
+
+        if (World == nullptr || !World->GetNavMesh().IsValid()) {
+            AddLog("navmesh: there is no navmesh to show. Run navmesh to build one.");
+
+            return;
+        }
+
+        mNavMeshGeometry = World->GetNavMesh().GetDebugGeometry();
+        mNavMeshWorld = mWorld;
+        mShowNavMesh = true;
+        mNavPath = {};
+
+        AddLog("navmesh: showing " + std::to_string(World->GetNavMesh().GetPolygonCount()) + " polygons without rebuilding.");
+    }
+
+    /**
      * @brief 선택한 두 액터 사이의 경로를 찾습니다.
      */
     void Editor::FEditorContext::FindNavPath() {
@@ -534,7 +556,7 @@ namespace Editor {
 
         // FindPath는 내비메시가 없으면 스스로 빌드하므로, 화면 표시와 어긋나지 않게 먼저 확인합니다.
         if (World == nullptr || !World->GetNavMesh().IsValid() || !(mNavMeshWorld == mWorld)) {
-            AddLog("navpath: run navmesh first.");
+            AddLog("navpath: run navmesh or navmesh show first.");
 
             return;
         }

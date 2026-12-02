@@ -14,6 +14,10 @@
 
 class dtNavMesh;
 
+namespace Core {
+    class FArchive;
+}
+
 namespace Engine {
 
     /**
@@ -102,6 +106,13 @@ namespace Engine {
         bool SetTiles(const float* Origin, float TileWidth, Core::TArray<Engine::FNavTileData> Tiles, Core::FString& Error, Uint32 MaxSearchNodes = 0);
 
         /**
+         * @brief 타일 데이터와 탐색 설정을 저장하거나 불러옵니다.
+         * @param[in,out] Archive 모드에 따라 값을 읽거나 쓸 아카이브입니다.
+         * @details 불러온 데이터를 쓸 수 없으면 비어 있는 상태가 되며 아카이브에 오류를 남기지 않아 씬은 계속 열립니다.
+         */
+        void Serialize(Core::FArchive& Archive);
+
+        /**
          * @brief 내비메시가 있는지 반환합니다.
          * @return 빌드한 내비메시가 있으면 true입니다.
          */
@@ -161,6 +172,11 @@ namespace Engine {
          * @brief mNavMesh를 가리키는 길찾기 작업 공간이며, 내비메시와 함께 교체합니다.
          */
         std::unique_ptr<FQueryContext> mQueryContext;
+
+        /**
+         * @brief SetTiles에 지정한 탐색 노드 수이며, 저장한 뒤 같은 설정으로 되살리는 데 씁니다.
+         */
+        Uint32 mMaxSearchNodes{};
     };
 
 }

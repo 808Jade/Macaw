@@ -918,6 +918,11 @@ namespace Editor {
         void BuildNavMesh();
 
         /**
+         * @brief 다시 빌드하지 않고 월드가 가진 내비메시를 표시합니다. 없으면 콘솔에 알립니다.
+         */
+        void ShowNavMesh();
+
+        /**
          * @brief 선택한 두 액터의 발 위치 사이 경로를 찾아 표시하고 결과를 콘솔에 남깁니다.
          * @details 먼저 선택한 액터가 출발, 나중에 선택한 액터가 도착입니다.
          */

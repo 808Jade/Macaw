@@ -44,6 +44,7 @@ namespace Engine {
 
     class ULevel;
     class AActor;
+    class ARecastNavMesh;
     class UEngine;
     class FWorldContext;
     class FLuaRuntime;
@@ -418,6 +419,7 @@ namespace Engine {
         /**
          * @brief 현재 고정 형상으로 내비메시 영역 볼륨 안쪽의 내비메시를 빌드합니다.
          * @details 영속 레벨에 ANavMeshBoundsVolume이 없으면 빌드하지 않고 실패합니다.
+         * 결과는 ARecastNavMesh 액터가 보관하며, 액터가 없으면 만듭니다.
          * @param[out] Error 실패한 이유입니다.
          * @param[out] TriangleCount 수집한 삼각형 수를 받으며 필요 없으면 nullptr입니다.
          * @return 성공하면 true입니다. 실패하면 기존 내비메시를 유지합니다.
@@ -532,6 +534,12 @@ namespace Engine {
         bool CanBeginActor() const;
 
         /**
+         * @brief 영속 레벨에서 내비메시를 보관하는 첫 액터를 찾습니다.
+         * @return 파괴 대기 중이 아닌 액터의 비소유 주소이며, 없으면 nullptr입니다.
+         */
+        Engine::ARecastNavMesh* FindNavMeshActor() const;
+
+        /**
          * @brief 시간과 실행 상태를 검증하고 일반 그룹 또는 일시정지 Tick을 실행합니다.
          * @param[in] DeltaTime 진행할 유한한 0 이상의 초 단위 시간입니다.
          * @param[in] EditorTick 객체별 편집 Tick 설정을 검사하고 게임 시간은 유지할지 지정합니다.
@@ -632,11 +640,6 @@ namespace Engine {
          * @brief 월드의 바람 원천을 모아 위치별 바람 속도를 계산하는 바람장입니다.
          */
         Engine::FWindField mWindField{};
-
-        /**
-         * @brief 이 월드의 형상으로 빌드한 내비메시입니다. 저장하거나 복제하지 않습니다.
-         */
-        Engine::FNavMesh mNavMesh{};
 
         /**
          * @brief 자동 빌드가 실패해 FindPath에서 다시 시도하지 않는 상태입니다.
