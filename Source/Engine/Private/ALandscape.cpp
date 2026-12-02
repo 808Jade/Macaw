@@ -8,6 +8,7 @@
 #include "Asset/FAssetManager.h"
 #include "Asset/FLandscapeMeshBuilder.h"
 #include "Asset/LandscapeDataAccess.h"
+#include "Asset/UHeightFieldAsset.h"
 #include "Asset/UMaterial.h"
 #include "Asset/UTexture2D.h"
 #include "Core/Base/ErrorHandler.h"
@@ -18,6 +19,8 @@
 #include "Engine/Component/ULandscapeComponent.h"
 #include "Engine/Component/USceneComponent.h"
 #include "Engine/UWorld.h"
+#include "PhysicsRuntime/FPhysicsRuntime.h"
+#include "PhysicsRuntime/UBodySetup.h"
 #include "RenderCore/Shader/UShader.h"
 
 #include <algorithm>
@@ -341,6 +344,135 @@ namespace Engine {
         }
 
         mLandscapeMaterialPath = Path;
+
+        return true;
+    }
+
+    /**
+     * @brief 사전 쿠킹된 PhysX 하이트필드 에셋의 콘텐츠 경로를 반환합니다.
+     */
+    const Core::FString& Engine::ALandscape::GetCookedHeightFieldPath() const {
+        return mCookedHeightFieldPath;
+    }
+
+    /**
+     * @brief 사전 쿠킹된 PhysX 하이트필드 에셋 경로를 바꾸고 컴포넌트 물리 셋업을 갱신합니다.
+     */
+    bool Engine::ALandscape::SetCookedHeightFieldPath(const Core::FString& Path) {
+        if (Path.find('\0') != Core::FString::npos) {
+            return false;
+        }
+
+        if (mCookedHeightFieldPath != Path) {
+            mCookedHeightFieldPath = Path;
+
+            if (GetWorld() != nullptr && HasLandscapeComponents()) {
+                RebuildComponents();
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @brief 현재 지형 구성과 일치하는 사전 쿠킹 하이트필드 에셋을 로드해 반환합니다.
+     */
+    const Asset::UHeightFieldAsset* Engine::ALandscape::GetCookedHeightField() const {
+        if (mCookedHeightFieldPath.empty()) {
+            return nullptr;
+        }
+
+        const Engine::UWorld* World{GetWorld()};
+        Asset::FAssetManager* Assets{World != nullptr ? World->GetAssets() : nullptr};
+
+        if (Assets == nullptr) {
+            return nullptr;
+        }
+
+        Core::FString Error{};
+        const Asset::UHeightFieldAsset* Asset{Assets->LoadHeightField(Core::FilePath::FromUtf8(mCookedHeightFieldPath), Error)};
+
+        if (Asset == nullptr) {
+            return nullptr;
+        }
+
+        const bool Flat{mMaxHeight.GetBase() == 0.0f};
+
+        return Asset->MatchesLayout(mSubsectionSizeQuads, mNumSubsections, mComponentCountX, mComponentCountY, Flat) ? Asset : nullptr;
+    }
+
+    /**
+     * @brief 현재 지형의 모든 컴포넌트를 PhysX 하이트필드 바이너리로 오프라인 쿠킹해 에셋으로 저장하고 연결합니다.
+     */
+    bool Engine::ALandscape::CookHeightFieldAsset(const Core::FString& AssetPath, Core::FString& Error, std::size_t* OutCookedBytes) {
+        Error.clear();
+        if (OutCookedBytes != nullptr) {
+            *OutCookedBytes = 0;
+        }
+
+        Engine::UWorld* World{GetWorld()};
+        Asset::FAssetManager* Assets{World != nullptr ? World->GetAssets() : nullptr};
+        const PhysicsRuntime::FPhysicsRuntime* PhysicsRuntime{World != nullptr ? World->GetPhysicsRuntime() : nullptr};
+
+        if (Assets == nullptr || PhysicsRuntime == nullptr || !PhysicsRuntime->IsInitialized()) {
+            Error = "Cooking a landscape height field requires project assets and an initialized PhysX runtime";
+            return false;
+        }
+
+        const Asset::FHeightmap* Heightmap{GetHeightmap()};
+        const Core::TArray<Engine::ULandscapeComponent*> Components{GetLandscapeComponents()};
+
+        if (Heightmap == nullptr || Components.empty()) {
+            Error = "Landscape has no heightmap or components to cook";
+            return false;
+        }
+
+        auto CookedAsset{CoreUObject::NewObject<Asset::UHeightFieldAsset>()};
+        const bool Flat{mMaxHeight.GetBase() == 0.0f};
+        CookedAsset->SetLayout(mSubsectionSizeQuads, mNumSubsections, mComponentCountX, mComponentCountY, Flat);
+
+        Int32 OffsetX{};
+        Int32 OffsetY{};
+        GetHeightmapOffsets(*Heightmap, OffsetX, OffsetY);
+
+        const Uint32 SizeVerts{GetComponentSizeQuads() + 1};
+        Core::TArray<std::uint16_t> Heights{};
+        Heights.reserve(static_cast<std::size_t>(SizeVerts) * SizeVerts);
+
+        for (const Engine::ULandscapeComponent* Component : Components) {
+            Heights.clear();
+
+            const Uint32 BaseX{Component->GetSectionBaseX()};
+            const Uint32 BaseY{Component->GetSectionBaseY()};
+
+            for (Uint32 Y{}; Y < SizeVerts; ++Y) {
+                for (Uint32 X{}; X < SizeVerts; ++X) {
+                    Heights.push_back(Asset::LandscapeDataAccess::GetHeightValue(*Heightmap, OffsetX, OffsetY, BaseX + X, BaseY + Y));
+                }
+            }
+
+            Core::TArray<Uint8> CookedBytes{};
+            if (!PhysicsRuntime::UBodySetup::CookHeightField(SizeVerts, SizeVerts, Heights, mMaxHeight, *PhysicsRuntime, CookedBytes) ||
+                !CookedAsset->AddComponent(BaseX, BaseY, std::move(CookedBytes))) {
+                Error = "Failed to cook PhysX height field for component " + Component->GetName();
+                return false;
+            }
+        }
+
+        const std::filesystem::path TargetPath{Core::FilePath::FromUtf8(AssetPath)};
+        if (!Assets->SaveHeightField(TargetPath, *CookedAsset, Error)) {
+            return false;
+        }
+
+        if (OutCookedBytes != nullptr) {
+            *OutCookedBytes = CookedAsset->GetTotalCookedBytes();
+        }
+
+        Core::FString RelativeError{};
+        const Core::FString RelativePath{Assets->GetRelativePath(TargetPath, RelativeError)};
+        mCookedHeightFieldPath = RelativePath.empty() ? AssetPath : RelativePath;
+
+        RebuildComponents();
 
         return true;
     }

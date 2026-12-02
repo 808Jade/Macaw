@@ -725,12 +725,6 @@ namespace Renderer {
         Core::TMap<Uint64, std::unique_ptr<Renderer::FLandscapeSharedBuffers>> mLandscapeSharedBuffers{};
 
         /**
-         * @brief FreezeLOD가 켜진 LandscapeComponent마다 고정한 실수 LOD입니다. 키는 프리미티브 식별자이며 FreezeLOD를 끄면 지웁니다.
-         * @details 소수부도 함께 고정하므로 모핑 중이던 모양 그대로 멈춥니다.
-         */
-        Core::TMap<Core::FGuid, float, Core::FGuidHash> mFrozenLandscapeLODs{};
-
-        /**
          * @brief 이번 뷰에서 LandscapeComponent마다 고른 LOD와 네 변의 LOD입니다. 키는 프리미티브 식별자이며 UpdateLandscapeLODs가 뷰마다 다시 채웁니다.
          */
         Core::TMap<Core::FGuid, Asset::FLandscapeComponentLOD, Core::FGuidHash> mLandscapeLODs{};

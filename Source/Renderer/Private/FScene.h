@@ -165,6 +165,12 @@ namespace Renderer {
          */
         Core::FRevision GetCasterRevision() const;
 
+        /**
+         * @brief 이 장면의 FreezeLOD 지형 컴포넌트별 고정 실수 LOD 표를 반환합니다.
+         * @details 장면 수명과 함께 정리되므로 레벨 전환 시 이전 월드의 GUID가 남지 않으며, 소수부도 함께 고정합니다.
+         */
+        Core::TMap<Core::FGuid, float, Core::FGuidHash>& GetFrozenLandscapeLODs() const;
+
     private:
 
         /**
@@ -266,6 +272,11 @@ namespace Renderer {
          * @brief 그림자 캐스터 프리미티브가 추가·제거·변경될 때 새로 받는 리비전입니다.
          */
         Core::FRevision mCasterRevision{Core::FRevision::Next()};
+
+        /**
+         * @brief FreezeLOD가 켜진 이 장면의 LandscapeComponent마다 고정한 실수 LOD입니다.
+         */
+        mutable Core::TMap<Core::FGuid, float, Core::FGuidHash> mFrozenLandscapeLODs{};
     };
 
 }

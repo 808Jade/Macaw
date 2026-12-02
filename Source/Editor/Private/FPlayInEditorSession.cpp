@@ -18,6 +18,7 @@
 #include "CoreUObject/FObjectDuplicationContext.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include <cmath>
+#include <format>
 
 using namespace Core::Literals;
 
@@ -334,6 +335,19 @@ namespace Editor {
 
         if (!Error.empty()) {
             mContext->AddLog("Scene transition failed: " + Error);
+        } else if (Changed && Ready) {
+            const Engine::UEngine::FLevelTransitionMetrics& Metrics{mEngine->GetLastTransitionMetrics()};
+            if (Metrics.mValid) {
+                const Core::FString HeightFieldMode{Metrics.mHeightFieldRuntimeCookCount > 0 ? "Runtime Cook" : Metrics.mHeightFieldCookedCount > 0 ? "Cooked" : "None"};
+                const Core::FString NavMode{Metrics.mNavMeshPolygons > 0 ? (Metrics.mNavMeshBaked ? "Baked" : "Rebuild") : "None"};
+                mContext->AddLog(std::format(
+                    "[Transition #{}] {} | Total={:.2f} ms (Load={:.2f} ms, Attach={:.2f} ms, BeginPlay={:.2f} ms) | PhysX HF={:.2f} ms ({}: {}/{}) | NavMesh={} ({})",
+                    Metrics.mSequence, Metrics.mScenePath,
+                    Metrics.mTotalMs, Metrics.mLoadMs, Metrics.mAttachMs, Metrics.mBeginPlayMs,
+                    Metrics.mHeightFieldMs, HeightFieldMode,
+                    Metrics.mHeightFieldCookedCount, Metrics.mHeightFieldCookedCount + Metrics.mHeightFieldRuntimeCookCount,
+                    Metrics.mNavMeshPolygons, NavMode));
+            }
         }
 
         if (Changed && (!Ready || !Error.empty() || mStopRequested)) {

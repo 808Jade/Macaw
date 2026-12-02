@@ -23,6 +23,7 @@
 #include "ALandscape.generated.h"
 
 namespace Asset {
+    class UHeightFieldAsset;
     class UMaterial;
     class UTexture2D;
 }
@@ -194,6 +195,34 @@ namespace Engine {
          * @return 모든 컴포넌트에 반영하면 true입니다. 실패하면 기존 머티리얼을 유지합니다.
          */
         bool SetLandscapeMaterialPath(const Core::FString& Path);
+
+        /**
+         * @brief 사전 쿠킹된 PhysX 하이트필드 에셋의 콘텐츠 경로를 반환합니다.
+         * @return UTF-8 경로이며, 지정하지 않았으면 비어 있습니다.
+         */
+        const Core::FString& GetCookedHeightFieldPath() const;
+
+        /**
+         * @brief 사전 쿠킹된 PhysX 하이트필드 에셋 경로를 바꾸고 컴포넌트 물리 셋업을 갱신합니다.
+         * @param Path 콘텐츠 폴더 기준의 HeightField 에셋(.masset) 경로이며, 비우면 즉석 쿠킹으로 되돌립니다.
+         * @return 반영하면 true입니다.
+         */
+        bool SetCookedHeightFieldPath(const Core::FString& Path);
+
+        /**
+         * @brief 현재 지형 구성과 일치하는 사전 쿠킹 하이트필드 에셋을 로드해 반환합니다.
+         * @return 경로가 비었거나 로드 실패 또는 지형 격자 구성이 다르면 nullptr입니다.
+         */
+        const Asset::UHeightFieldAsset* GetCookedHeightField() const;
+
+        /**
+         * @brief 현재 지형의 모든 컴포넌트를 PhysX 하이트필드 바이너리로 오프라인 쿠킹해 에셋으로 저장하고 연결합니다.
+         * @param AssetPath 저장할 Content 기준 .masset 경로입니다.
+         * @param Error 실패 원인을 기록할 출력 문자열입니다.
+         * @param OutCookedBytes 성공 시 총 쿠킹 바이트 수를 받으며 필요 없으면 nullptr입니다.
+         * @return 저장과 컴포넌트 연결까지 성공하면 true입니다.
+         */
+        bool CookHeightFieldAsset(const Core::FString& AssetPath, Core::FString& Error, std::size_t* OutCookedBytes = nullptr);
 
         /**
          * @brief LOD 0으로 그리는 최소 화면 크기를 반환합니다.
@@ -742,6 +771,12 @@ namespace Engine {
          */
         UPROPERTY(Edit, Serialize, Category = "Landscape", Name = "LandscapeMaterial", Meta = (AssetType = "Material", EmptyLabel = "Use default material"), Getter = GetLandscapeMaterialPath, Setter = SetLandscapeMaterialPath)
         Core::FString mLandscapeMaterialPath{};
+
+        /**
+         * @brief 사전 쿠킹된 PhysX 하이트필드 바이너리 에셋의 콘텐츠 경로입니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Landscape", Name = "CookedHeightField", Meta = (AssetType = "HeightField", EmptyLabel = "None (Runtime Cook)"), Getter = GetCookedHeightFieldPath, Setter = SetCookedHeightFieldPath)
+        Core::FString mCookedHeightFieldPath{};
 
         /**
          * @brief LOD 0으로 그리는 최소 화면 크기입니다. 언리얼 LOD0ScreenSize와 같은 기본값 0.5입니다.

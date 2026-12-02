@@ -161,9 +161,13 @@ namespace Engine {
 
     void Engine::UCapsuleComponent::OnCreatePhysicsState() {
         if (mUseCharacterController) {
-            mCharacterController.reset(GetWorld()->GetPhysicsScene()->CreateCapsuleController(
-                GetTransform().mLocation, GetScaledCapsuleRadius(), GetScaledCapsuleHalfHeight()));
+            PhysicsRuntime::FPhysicsScene* Scene{GetWorld() != nullptr ? GetWorld()->GetPhysicsScene() : nullptr};
+            mCharacterController.reset(Scene != nullptr ? Scene->CreateCapsuleController(
+                GetTransform().mLocation, GetScaledCapsuleRadius(), GetScaledCapsuleHalfHeight()) : nullptr);
             if (mCharacterController != nullptr) {
+                if (physx::PxRigidActor* Actor{mCharacterController->getActor()}; Actor != nullptr && Scene != nullptr) {
+                    GetMutableBodyInstance().BindExternalActor(*Actor, this, *Scene);
+                }
                 return;
             }
             mUseCharacterController = false;
@@ -174,6 +178,7 @@ namespace Engine {
     void Engine::UCapsuleComponent::OnDestroyPhysicsState() {
         mSteepFloorNormal = {};
         if (mCharacterController != nullptr) {
+            GetMutableBodyInstance().TermBody();
             mCharacterController.reset();
         } else {
             Super::OnDestroyPhysicsState();
