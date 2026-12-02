@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <utility>
 
@@ -201,6 +202,57 @@ namespace Engine {
         mQueryContext = std::move(Context);
 
         return true;
+    }
+
+    /**
+     * @brief 직렬화해 둔 타일 바이트를 Detour 메모리에 복사해 내비메시를 복원합니다.
+     */
+    bool Engine::FNavMesh::LoadTileData(std::span<const Uint8> Data, Core::FString& Error, Uint32 MaxSearchNodes) {
+        if (Data.empty() || Data.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+            Error = "Invalid serialized navigation mesh tile size";
+
+            return false;
+        }
+
+        const int DataSize{static_cast<int>(Data.size())};
+        auto* Copy{static_cast<unsigned char*>(dtAlloc(DataSize, DT_ALLOC_PERM))};
+
+        if (Copy == nullptr) {
+            Error = "Cannot allocate Detour navigation mesh tile memory";
+
+            return false;
+        }
+
+        std::memcpy(Copy, Data.data(), Data.size());
+
+        return SetTileData(Copy, DataSize, Error, MaxSearchNodes);
+    }
+
+    /**
+     * @brief 현재 소유한 단일 타일의 직렬화용 원본 바이트 뷰를 반환합니다.
+     */
+    std::span<const Uint8> Engine::FNavMesh::GetTileData() const {
+        const dtNavMesh* NavMesh{mNavMesh.get()};
+
+        if (NavMesh == nullptr || NavMesh->getMaxTiles() <= 0) {
+            return {};
+        }
+
+        const dtMeshTile* Tile{NavMesh->getTile(0)};
+
+        if (Tile == nullptr || Tile->header == nullptr || Tile->data == nullptr || Tile->dataSize <= 0) {
+            return {};
+        }
+
+        return {reinterpret_cast<const Uint8*>(Tile->data), static_cast<std::size_t>(Tile->dataSize)};
+    }
+
+    /**
+     * @brief 소유한 내비메시와 질의 작업 공간을 즉시 해제합니다.
+     */
+    void Engine::FNavMesh::Reset() {
+        mQueryContext.reset();
+        mNavMesh.reset();
     }
 
     /**

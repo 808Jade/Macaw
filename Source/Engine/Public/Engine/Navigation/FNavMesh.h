@@ -11,6 +11,7 @@
 #include "Engine/Navigation/FNavPath.h"
 
 #include <memory>
+#include <span>
 
 class dtNavMesh;
 
@@ -73,6 +74,26 @@ namespace Engine {
          * @return 성공하면 true입니다. 실패하면 기존 내비메시를 유지합니다.
          */
         bool SetTileData(unsigned char* Data, int DataSize, Core::FString& Error, Uint32 MaxSearchNodes = 0);
+
+        /**
+         * @brief 직렬화해 둔 타일 바이트를 Detour 메모리에 복사해 내비메시를 복원합니다.
+         * @param Data 구워진 단일 타일의 원본 바이트입니다.
+         * @param Error 실패한 이유입니다.
+         * @param MaxSearchNodes 길찾기 한 번이 방문할 수 있는 노드 수입니다. 0이면 폴리곤 수에 맞춥니다.
+         * @return 성공하면 true입니다. 실패하면 기존 내비메시를 유지합니다.
+         */
+        bool LoadTileData(std::span<const Uint8> Data, Core::FString& Error, Uint32 MaxSearchNodes = 0);
+
+        /**
+         * @brief 현재 소유한 단일 타일의 직렬화용 원본 바이트 뷰를 반환합니다.
+         * @return 내비메시가 유효하지 않으면 빈 뷰입니다.
+         */
+        std::span<const Uint8> GetTileData() const;
+
+        /**
+         * @brief 소유한 내비메시와 질의 작업 공간을 즉시 해제합니다.
+         */
+        void Reset();
 
         /**
          * @brief 내비메시가 있는지 반환합니다.
