@@ -102,6 +102,11 @@ namespace Engine {
          * @brief 이웃보다 고운 경계를 이웃의 거친 격자에 맞춰 crack을 막을지 나타냅니다. 끄면 crack을 그대로 보여 줍니다.
          */
         bool mStitchEdges{true};
+
+        /**
+         * @brief 실수 LOD의 소수부만큼 정점을 다음 LOD 위치로 옮겨 LOD 전환 popping을 없앨지 나타냅니다. 끄면 정수 LOD로만 그립니다.
+         */
+        bool mMorphLOD{true};
     };
 
     /**

@@ -164,6 +164,7 @@ namespace Engine {
             Data.mForcedLODCheckerboard = Landscape->GetForcedLODCheckerboard();
             Data.mFreezeLOD = Landscape->GetFreezeLOD();
             Data.mStitchEdges = Landscape->GetStitchEdges();
+            Data.mMorphLOD = Landscape->GetMorphLOD();
 
             // 지형 머티리얼을 지정하지 않았으면 스플랫 레이어를 섞는 SplatBasic 기본 머티리얼로 그립니다.
             if (Proxy.mMaterial == nullptr) {

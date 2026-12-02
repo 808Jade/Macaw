@@ -10,6 +10,8 @@
 #include "Asset/LandscapeDataAccess.h"
 #include "Core/Math/FVector.h"
 
+#include <algorithm>
+#include <bit>
 #include <cmath>
 #include <utility>
 
@@ -96,6 +98,79 @@ namespace Asset {
                 }
             }
         }
+    }
+
+    /**
+     * @brief BuildComponent가 만든 정점마다 다음 LOD에서 놓일 높이와 법선을 구합니다.
+     */
+    bool Asset::FLandscapeMeshBuilder::BuildMorphVertices(Uint32 SubsectionSizeQuads, Uint32 NumSubsections, std::span<const FVector> Positions, std::span<const FVector> Normals, Core::TArray<Asset::FLandscapeMorphVertex>& Vertices) {
+        using FEdge = Asset::FLandscapeComponentLOD;
+
+        const Uint32 LODCount{GetLODCount(SubsectionSizeQuads)};
+
+        if (LODCount == 0 || NumSubsections == 0 || NumSubsections > Asset::LandscapeDataAccess::MaxNumSubsections) {
+            return false;
+        }
+
+        const Uint32 LastLOD{LODCount - 1};
+        const Uint32 SubsectionSizeVerts{SubsectionSizeQuads + 1};
+        const Uint32 ComponentSizeQuads{SubsectionSizeQuads * NumSubsections};
+        const std::size_t VertexCount{static_cast<std::size_t>(NumSubsections) * NumSubsections * SubsectionSizeVerts * SubsectionSizeVerts};
+
+        if (Positions.size() != VertexCount || Normals.size() != VertexCount) {
+            return false;
+        }
+
+        // 좌표가 2로 몇 번 나누어지는지 셉니다. 0과 마지막 LOD 간격의 배수는 모든 LOD에 있으므로 LastLOD로 묶습니다.
+        const auto GetLastLOD{[LastLOD](Uint32 Value) {
+            return Value == 0 ? LastLOD : std::min(static_cast<Uint32>(std::countr_zero(Value)), LastLOD);
+        }};
+
+        Core::TArray<Asset::FLandscapeMorphVertex> Result(VertexCount);
+
+        for (Uint32 SubY{}; SubY < NumSubsections; ++SubY) {
+            for (Uint32 SubX{}; SubX < NumSubsections; ++SubX) {
+                const Uint32 SubsectionBaseVertex{(SubY * NumSubsections + SubX) * SubsectionSizeVerts * SubsectionSizeVerts};
+                const auto GetVertex{[&](Uint32 LocalX, Uint32 LocalY) {
+                    return SubsectionBaseVertex + LocalY * SubsectionSizeVerts + LocalX;
+                }};
+
+                for (Uint32 LocalY{}; LocalY < SubsectionSizeVerts; ++LocalY) {
+                    for (Uint32 LocalX{}; LocalX < SubsectionSizeVerts; ++LocalX) {
+                        const Uint32 VertexLastLOD{std::min(GetLastLOD(LocalX), GetLastLOD(LocalY))};
+                        Uint32 First{GetVertex(LocalX, LocalY)};
+                        Uint32 Second{First};
+
+                        // 마지막 LOD까지 남는 정점은 옮길 곳이 없으므로 자기 위치를 모핑 대상으로 둡니다.
+                        if (VertexLastLOD < LastLOD) {
+                            const Uint32 Half{1u << VertexLastLOD};
+                            const Uint32 Step{Half << 1};
+                            const bool OffX{LocalX % Step != 0};
+                            const bool OffY{LocalY % Step != 0};
+
+                            // 다음 LOD 격자에 없는 축만 반 간격씩 양쪽으로 벌리면 가로 변, 세로 변, TL → BR 대각선의 두 끝점이 됩니다.
+                            First = GetVertex(OffX ? LocalX - Half : LocalX, OffY ? LocalY - Half : LocalY);
+                            Second = GetVertex(OffX ? LocalX + Half : LocalX, OffY ? LocalY + Half : LocalY);
+                        }
+
+                        const FVector MorphNormal{(Normals[First] + Normals[Second]).Normalized()};
+                        const Uint32 X{SubX * SubsectionSizeQuads + LocalX};
+                        const Uint32 Y{SubY * SubsectionSizeQuads + LocalY};
+                        Asset::FLandscapeMorphVertex& Vertex{Result[GetVertex(LocalX, LocalY)]};
+
+                        Vertex.mMorphHeight = (Positions[First].z + Positions[Second].z) * 0.5f;
+                        Vertex.mMorphNormal = {MorphNormal.x, MorphNormal.y, MorphNormal.z};
+                        Vertex.mLastLOD = VertexLastLOD;
+                        // 네 모서리는 두 변에 걸치지만 마지막 LOD까지 남아 모핑하지 않으므로 어느 변으로 두어도 같습니다.
+                        Vertex.mEdge = X == 0 ? FEdge::EdgeMinX : X == ComponentSizeQuads ? FEdge::EdgeMaxX : Y == 0 ? FEdge::EdgeMinY : Y == ComponentSizeQuads ? FEdge::EdgeMaxY : Asset::FLandscapeMorphVertex::InteriorEdge;
+                    }
+                }
+            }
+        }
+
+        Vertices = std::move(Result);
+
+        return true;
     }
 
     /**

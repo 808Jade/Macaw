@@ -7,7 +7,10 @@
 #pragma once
 
 #include "Core/Literals/QuantityTypes.h"
+#include "Core/Math/FVector.h"
 #include "Core/Types.h"
+
+#include <span>
 
 namespace Asset {
 
@@ -53,6 +56,18 @@ namespace Asset {
         Core::TStaticArray<Uint32, 4> mEdgeLODs{};
 
         /**
+         * @brief 컴포넌트 내부 정점을 다음 LOD 위치로 옮기는 비율이며 0 이상 1 미만입니다.
+         * @details 실수 LOD의 소수부입니다. 인덱스 구간 선택에는 쓰지 않고 정점 셰이더의 LOD 모핑에만 씁니다.
+         */
+        float mMorphAlpha{};
+
+        /**
+         * @brief 변마다 경계 정점을 다음 LOD 위치로 옮기는 비율이며 0 이상 1 미만입니다.
+         * @details max(내 실수 LOD, 그 변 이웃의 실수 LOD)의 소수부입니다. 양쪽 컴포넌트가 같은 값을 쓰므로 모핑 중에도 경계가 벌어지지 않습니다.
+         */
+        Core::TStaticArray<float, 4> mEdgeMorphAlphas{};
+
+        /**
          * @brief 네 변이 모두 내부와 같은 LOD여서 경계를 바꿀 필요가 없는지 반환합니다.
          * @return 모든 변의 LOD가 mLOD와 같으면 true입니다.
          */
@@ -74,9 +89,47 @@ namespace Asset {
          * @return 경계를 바꾸지 않는 LOD 조합입니다.
          */
         static FLandscapeComponentLOD MakeUniform(Uint32 LOD) {
-            return {LOD, {LOD, LOD, LOD, LOD}};
+            return {LOD, {LOD, LOD, LOD, LOD}, 0.0f, {}};
         }
     };
+
+    /**
+     * @brief LandscapeComponent 정점 하나가 다음 LOD에서 놓일 위치와 법선입니다.
+     * @details Geo-mipmapping에서 LOD L의 정점 중 일부는 LOD L+1에 없습니다. 그 정점이 LOD L+1에서는 거친 삼각형의 변 위에 놓이므로,
+     *          변의 두 끝점 높이를 평균하면 LOD L+1 표면 위의 높이가 됩니다. 정점 셰이더는 LOD L로 그릴 때 이 높이로 소수부만큼 옮겨
+     *          LOD가 바뀌는 순간 모양이 튀지 않게 합니다. 정점 셰이더가 SV_VertexID로 읽으므로 메시 정점과 같은 순서이며,
+     *          Engine/Shaders/LandscapeMorph.hlsli의 FLandscapeMorphVertex와 배치가 같아야 합니다.
+     * @ingroup Asset
+     */
+    struct FLandscapeMorphVertex {
+    public:
+        /**
+         * @brief 컴포넌트 경계 변 위에 있지 않은 정점의 mEdge 값입니다.
+         */
+        static constexpr Uint32 InteriorEdge{4};
+
+        /**
+         * @brief 이 정점을 LOD mLastLOD + 1 표면 위로 옮긴 높이(로컬 Z)입니다.
+         */
+        float mMorphHeight{};
+
+        /**
+         * @brief LOD mLastLOD + 1 표면 위로 옮긴 위치의 로컬 법선입니다.
+         */
+        Core::TStaticArray<float, 3> mMorphNormal{};
+
+        /**
+         * @brief 이 정점이 있는 마지막 LOD입니다. 이 LOD로 그릴 때만 모핑하며, 마지막 LOD까지 남는 정점은 모핑하지 않습니다.
+         */
+        Uint32 mLastLOD{};
+
+        /**
+         * @brief 정점이 놓인 컴포넌트 경계 변(FLandscapeComponentLOD::EdgeMinX 등)이며, 경계가 아니면 InteriorEdge입니다.
+         */
+        Uint32 mEdge{InteriorEdge};
+    };
+
+    static_assert(sizeof(Asset::FLandscapeMorphVertex) == 24);
 
     /**
      * @brief 지형 컴포넌트 하나를 서브섹션 단위 격자 메시로 만듭니다.
@@ -113,6 +166,24 @@ namespace Asset {
          * @param[in,out] Indices 인덱스를 덧붙일 배열입니다.
          */
         static void AppendLODIndices(Uint32 SubsectionSizeQuads, Uint32 NumSubsections, const Asset::FLandscapeComponentLOD& LOD, Core::TArray<Uint32>& Indices);
+
+        /**
+         * @brief BuildComponent가 만든 정점마다 다음 LOD에서 놓일 높이와 법선을 구합니다.
+         * @details 서브섹션 로컬 좌표 (x, y)의 정점은 x와 y가 모두 2^L의 배수인 LOD L까지 있으므로, 마지막 LOD는 min(x의 2 인수 개수, y의 2 인수 개수)입니다.
+         *          h = 2^L일 때 그 정점은 LOD L+1 격자에서 다음 두 점을 잇는 선분의 가운데에 놓입니다.
+         *          - x만 2h의 배수가 아니면 가로 변: (x − h, y)와 (x + h, y)
+         *          - y만 2h의 배수가 아니면 세로 변: (x, y − h)와 (x, y + h)
+         *          - 둘 다 아니면 쿼드 가운데: AppendLODIndices의 대각선이 TL → BR이므로 (x − h, y − h)와 (x + h, y + h)
+         *          두 점의 높이 평균이 LOD L+1 표면의 높이이고, 법선은 두 법선의 평균을 정규화합니다. 경계 변 위의 정점은 변 방향 이웃만 쓰므로
+         *          이웃 컴포넌트의 같은 정점과 모핑 높이가 같습니다.
+         * @param SubsectionSizeQuads LandscapeDataAccess::IsValidSubsectionSizeQuads를 만족하는 쿼드 수입니다.
+         * @param NumSubsections 컴포넌트 한 축의 서브섹션 수이며 1 또는 2입니다.
+         * @param Positions BuildComponent 정점 순서의 로컬 위치입니다.
+         * @param Normals BuildComponent 정점 순서의 로컬 법선입니다.
+         * @param[out] Vertices 정점마다 하나씩 모핑 정보를 받습니다. 실패하면 바뀌지 않습니다.
+         * @return 서브섹션 구성이 유효하고 위치·법선 수가 정점 배치와 맞으면 true입니다.
+         */
+        static bool BuildMorphVertices(Uint32 SubsectionSizeQuads, Uint32 NumSubsections, std::span<const FVector> Positions, std::span<const FVector> Normals, Core::TArray<Asset::FLandscapeMorphVertex>& Vertices);
 
         /**
          * @brief 하이트맵의 지정한 컴포넌트 영역으로 위치·법선·탄젠트·UV·인덱스를 채웁니다.

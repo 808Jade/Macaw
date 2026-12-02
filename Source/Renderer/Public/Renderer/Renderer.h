@@ -286,16 +286,19 @@ namespace Renderer {
          * @return 대상의 비소유 주소이며, 없거나 유효하지 않으면 nullptr입니다.
          * @param[in] ReceiveShadows 그림자 수신 셰이더 변형의 사용 여부입니다.
          * @param[in] Cloth 스키닝한 정점을 천 입자 위치로 옮기는 변형을 선택하려면 true이며 Skinned가 true일 때만 씁니다.
+         * @param[in] ParticleMesh 파티클 메시 인스턴스 색을 곱하는 변형을 선택하려면 true입니다.
+         * @param[in] Landscape LandscapeComponent 정점을 다음 LOD 위치로 옮기는(LOD 모핑) 변형을 선택하려면 true이며 Skinned가 false일 때만 씁니다.
          */
-        Renderer::FMaterialPipeline* GetMaterialPipeline(const Asset::UMaterial& Material, Engine::EViewMode Mode = Engine::EViewMode::Lit_Phong, bool Skinned = false, bool ReceiveShadows = true, bool Cloth = false, bool ParticleMesh = false);
+        Renderer::FMaterialPipeline* GetMaterialPipeline(const Asset::UMaterial& Material, Engine::EViewMode Mode = Engine::EViewMode::Lit_Phong, bool Skinned = false, bool ReceiveShadows = true, bool Cloth = false, bool ParticleMesh = false, bool Landscape = false);
 
         /**
          * @brief 그림자 아틀라스 깊이 패스에 사용할 깊이 전용 파이프라인을 반환합니다.
          * @param[in] Skinned 베이스 패스와 같은 본 변형을 깊이에도 적용하려면 true입니다.
          * @param[in] Cloth 스키닝한 정점을 천 입자 위치로 옮기는 변형을 선택하려면 true이며 Skinned가 true일 때만 씁니다.
+         * @param[in] Landscape 베이스 패스와 같은 LandscapeComponent LOD 모핑을 깊이에도 적용하려면 true이며 Skinned가 false일 때만 씁니다.
          * @return 대상의 비소유 주소이며, 셰이더를 다시 컴파일하는 중이거나 실패하면 nullptr입니다.
          */
-        Renderer::FMaterialPipeline* GetDepthPipeline(bool Skinned = false, bool Cloth = false);
+        Renderer::FMaterialPipeline* GetDepthPipeline(bool Skinned = false, bool Cloth = false, bool Landscape = false);
 
         /**
          * @brief 머티리얼이 없는 메시가 사용할 기본 머티리얼을 반환합니다.
@@ -345,6 +348,8 @@ namespace Renderer {
          * @details 언리얼 FLandscapeRenderSystem::ComputeSectionsLODForView처럼 뷰마다 한 번 계산하고, 모든 메시 패스(그림자 맵 포함)가 같은 표를 씁니다.
          *          먼저 ForcedLOD → FreezeLOD → 화면 크기 순으로 컴포넌트 LOD를 고르고(컬링된 컴포넌트 포함), 다음으로 같은 지형의
          *          -X·+X·-Y·+Y 이웃 LOD를 찾아 변의 LOD = max(내 LOD, 이웃 LOD)로 정합니다. 이웃이 없거나 StitchEdges가 꺼져 있으면 내 LOD입니다.
+         *          LOD는 실수로 고른 뒤 floor로 인덱스 구간을 고르고, 소수부를 모핑 비율로 둡니다. 변은 max(내 실수 LOD, 이웃 실수 LOD)를 쓰므로
+         *          floor가 변의 LOD와 같고 양쪽 컴포넌트의 변 모핑 비율도 같습니다. 마지막으로 각 프리미티브의 모핑 상수 버퍼를 이번 뷰 값으로 갱신합니다.
          * @param[in] Scene LandscapeComponent 프리미티브를 가진 렌더 장면입니다.
          * @param[in] View LOD를 고를 카메라 뷰입니다.
          */
@@ -720,9 +725,10 @@ namespace Renderer {
         Core::TMap<Uint64, std::unique_ptr<Renderer::FLandscapeSharedBuffers>> mLandscapeSharedBuffers{};
 
         /**
-         * @brief FreezeLOD가 켜진 LandscapeComponent마다 고정한 LOD입니다. 키는 프리미티브 식별자이며 FreezeLOD를 끄면 지웁니다.
+         * @brief FreezeLOD가 켜진 LandscapeComponent마다 고정한 실수 LOD입니다. 키는 프리미티브 식별자이며 FreezeLOD를 끄면 지웁니다.
+         * @details 소수부도 함께 고정하므로 모핑 중이던 모양 그대로 멈춥니다.
          */
-        Core::TMap<Core::FGuid, Uint32, Core::FGuidHash> mFrozenLandscapeLODs{};
+        Core::TMap<Core::FGuid, float, Core::FGuidHash> mFrozenLandscapeLODs{};
 
         /**
          * @brief 이번 뷰에서 LandscapeComponent마다 고른 LOD와 네 변의 LOD입니다. 키는 프리미티브 식별자이며 UpdateLandscapeLODs가 뷰마다 다시 채웁니다.

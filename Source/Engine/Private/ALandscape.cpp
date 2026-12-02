@@ -496,6 +496,25 @@ namespace Engine {
     }
 
     /**
+     * @brief LOD가 바뀔 때 정점을 다음 LOD 위치로 옮겨 이어 주는지 반환합니다.
+     */
+    bool Engine::ALandscape::GetMorphLOD() const {
+        return mMorphLOD;
+    }
+
+    /**
+     * @brief LOD가 바뀔 때 정점을 다음 LOD 위치로 옮겨 이어 줄지 바꿉니다.
+     */
+    bool Engine::ALandscape::SetMorphLOD(bool MorphLOD) {
+        if (mMorphLOD != MorphLOD) {
+            mMorphLOD = MorphLOD;
+            MarkComponentsRenderStateDirty();
+        }
+
+        return true;
+    }
+
+    /**
      * @brief 지형 컴포넌트가 메시를 만들 때 사용하는 하이트맵을 반환하며, 아직 읽지 않았으면 읽습니다.
      */
     const Asset::FHeightmap* Engine::ALandscape::GetHeightmap() {

@@ -102,6 +102,12 @@ namespace Renderer {
          * @details FLandscapeSharedBuffers가 소유하는 공유 LOD 버퍼나 경계 잇기 변형 버퍼이며, 값이 있으면 mFirstIndex·mIndexCount는 이 버퍼 안의 구간입니다.
          */
         const RenderCore::TIndexBuffer<Uint32>* mLandscapeIndexBuffer{};
+
+        /**
+         * @brief LandscapeComponent를 LOD 모핑 셰이더로 그리면 true입니다.
+         * @details true이면 제출할 때 프리미티브의 모핑 대상 버퍼(t13)와 모핑 상수(b7)를 정점 셰이더에 연결합니다.
+         */
+        bool mLandscapeMorph{};
     };
 
 }

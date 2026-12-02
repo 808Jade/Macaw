@@ -14,6 +14,8 @@
 #include "Asset/UMaterial.h"
 #include "Asset/UTexture2D.h"
 #include "Asset/USkeletalMesh.h"
+#include "Asset/FLandscapeMeshBuilder.h"
+#include "Asset/FMeshData.h"
 #include "FObjectConstants.h"
 #include "FScenePrimitive.h"
 #include "Core/Base/ErrorHandler.h"
@@ -215,10 +217,12 @@ namespace Renderer {
             Primitive.mProxy = Proxy;
 
             Upload(Primitive);
+            UploadLandscapeMorph(Primitive);
         } else {
             Renderer::FScenePrimitive Primitive{Proxy};
 
             Upload(Primitive);
+            UploadLandscapeMorph(Primitive);
 
             mIndices.emplace(Proxy.mId, mPrimitives.size());
             mPrimitives.push_back(std::move(Primitive));
@@ -505,6 +509,39 @@ namespace Renderer {
         }
 
         Primitive.mUploadedClothRevision = Primitive.mProxy.mClothRevision;
+    }
+
+    /**
+     * @brief LandscapeComponent 메시의 정점마다 LOD 모핑 대상을 만들어 GPU에 올리고 모핑 상수 버퍼를 준비합니다.
+     */
+    void Renderer::FScene::UploadLandscapeMorph(Renderer::FScenePrimitive& Primitive) {
+        const auto Clear{[&Primitive] {
+            Primitive.mLandscapeMorphVertices.Reset();
+            Primitive.mLandscapeMorphConstants.Reset();
+        }};
+
+        if (!Primitive.mProxy.mLandscape.has_value() || Primitive.mProxy.mMesh == nullptr) {
+            Clear();
+
+            return;
+        }
+
+        const Engine::FLandscapeSceneProxyData& Landscape{*Primitive.mProxy.mLandscape};
+        const Asset::FMeshData& MeshData{Primitive.mProxy.mMesh->GetMeshData()};
+        Core::TArray<Asset::FLandscapeMorphVertex> Vertices{};
+        Core::FString Error{};
+
+        if (!Asset::FLandscapeMeshBuilder::BuildMorphVertices(Landscape.mSubsectionSizeQuads, Landscape.mNumSubsections, MeshData.GetPositions(), MeshData.GetNormals(), Vertices)) {
+            Clear();
+            Core::ErrorHandler::Report("Landscape", "The landscape mesh does not match its section layout, so LOD morphing is disabled", Core::ErrorHandler::EErrorLevel::Warning);
+
+            return;
+        }
+
+        if (!Primitive.mLandscapeMorphVertices.Upload(mContext, Vertices, Error) || !Primitive.mLandscapeMorphConstants.Create(mDevice, Error)) {
+            Clear();
+            Core::ErrorHandler::Report("Landscape", "Cannot upload landscape LOD morphing data: " + Error, Core::ErrorHandler::EErrorLevel::Warning);
+        }
     }
 
     /**
