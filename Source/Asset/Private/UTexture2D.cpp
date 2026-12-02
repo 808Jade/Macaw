@@ -9,6 +9,7 @@
 #include "Core/LoadingStatus.h"
 
 #include <DirectXTex.h>
+#include <algorithm>
 #include <fstream>
 #include <limits>
 #include <utility>
@@ -122,6 +123,8 @@ namespace Asset {
         mSRGB = SRGB;
         mPixels = Core::TArray<Uint8>{};
         mDDSData = Core::TArray<Uint8>{};
+        mEditableMips.clear();
+        mCpuEditable = false;
         mExternalResource = false;
 
         return true;
@@ -150,6 +153,8 @@ namespace Asset {
         mFormat = Format;
         mPixels = std::move(Pixels);
         mDDSData = Core::TArray<Uint8>{};
+        mEditableMips.clear();
+        mCpuEditable = false;
         mSRGB = SRGB;
         mExternalResource = false;
 
@@ -283,14 +288,20 @@ namespace Asset {
         Description.ArraySize = 1;
         Description.Format = GetResourceFormat(mFormat, mSRGB);
         Description.SampleDesc.Count = 1;
-        Description.Usage = (!mPixels.empty() || !mDDSData.empty()) && (mUsage & (Asset::ETextureUsage::RenderTarget | Asset::ETextureUsage::DepthStencil)) == Asset::ETextureUsage::None ? D3D11_USAGE_IMMUTABLE : D3D11_USAGE_DEFAULT;
+        Description.Usage = !mCpuEditable && (!mPixels.empty() || !mDDSData.empty()) && (mUsage & (Asset::ETextureUsage::RenderTarget | Asset::ETextureUsage::DepthStencil)) == Asset::ETextureUsage::None ? D3D11_USAGE_IMMUTABLE : D3D11_USAGE_DEFAULT;
         Description.BindFlags = GetBindFlags(mUsage);
 
         DirectX::ScratchImage SourceImage{};
         Core::TArray<D3D11_SUBRESOURCE_DATA> InitialData{};
         std::size_t ResourceBytes{static_cast<std::size_t>(mSizeX) * mSizeY * GetBytesPerPixel(mFormat)};
 
-        if (!mDDSData.empty()) {
+        if (mCpuEditable) {
+            InitialData.reserve(mEditableMips.size());
+
+            for (Uint32 MipLevel{}; MipLevel < mEditableMips.size(); ++MipLevel) {
+                InitialData.push_back({mEditableMips[MipLevel].data(), std::max<Uint32>(mSizeX >> MipLevel, 1) * 4, 0});
+            }
+        } else if (!mDDSData.empty()) {
             if (FAILED(DirectX::LoadFromDDSMemory(mDDSData.data(), mDDSData.size(), DirectX::DDS_FLAGS_NONE, nullptr, SourceImage))) {
                 return false;
             }
@@ -428,6 +439,8 @@ namespace Asset {
         mSRGB = SRGB;
         mPixels = Core::TArray<Uint8>{};
         mDDSData = Core::TArray<Uint8>{};
+        mEditableMips.clear();
+        mCpuEditable = false;
         mExternalResource = true;
         mResourceBytes = static_cast<std::size_t>(mSizeX) * mSizeY * GetBytesPerPixel(mFormat);
 
@@ -488,6 +501,156 @@ namespace Asset {
     }
 
     /**
+     * @brief 4바이트 픽셀 텍스처의 밉 체인을 CPU에 복사하고 이후 영역 갱신을 허용합니다.
+     */
+    bool Asset::UTexture2D::EnableCpuEditing() {
+        if (mCpuEditable) {
+            return true;
+        }
+
+        if (mExternalResource || (mFormat != Asset::ETextureFormat::RGBA8 && mFormat != Asset::ETextureFormat::BGRA8) || mSizeX == 0 || mSizeY == 0) {
+            return false;
+        }
+
+        Core::TArray<Core::TArray<Uint8>> Mips{};
+
+        if (!mDDSData.empty()) {
+            DirectX::ScratchImage SourceImage{};
+
+            if (FAILED(DirectX::LoadFromDDSMemory(mDDSData.data(), mDDSData.size(), DirectX::DDS_FLAGS_NONE, nullptr, SourceImage)) || SourceImage.GetMetadata().mipLevels != mMipLevels) {
+                return false;
+            }
+
+            Mips.resize(mMipLevels);
+
+            for (Uint32 MipLevel{}; MipLevel < mMipLevels; ++MipLevel) {
+                const DirectX::Image* MipImage{SourceImage.GetImage(MipLevel, 0, 0)};
+                const Uint32 Width{std::max<Uint32>(mSizeX >> MipLevel, 1)};
+                const Uint32 Height{std::max<Uint32>(mSizeY >> MipLevel, 1)};
+
+                if (MipImage == nullptr || MipImage->width != Width || MipImage->height != Height || MipImage->rowPitch < static_cast<std::size_t>(Width) * 4) {
+                    return false;
+                }
+
+                Mips[MipLevel].resize(static_cast<std::size_t>(Width) * Height * 4);
+
+                for (Uint32 Row{}; Row < Height; ++Row) {
+                    std::copy_n(MipImage->pixels + static_cast<std::size_t>(Row) * MipImage->rowPitch, static_cast<std::size_t>(Width) * 4, Mips[MipLevel].data() + static_cast<std::size_t>(Row) * Width * 4);
+                }
+            }
+        } else if (mPixels.size() == static_cast<std::size_t>(mSizeX) * mSizeY * 4 && mMipLevels == 1) {
+            Mips.push_back(mPixels);
+        } else {
+            return false;
+        }
+
+        ReleaseResources();
+        mEditableMips = std::move(Mips);
+        mCpuEditable = true;
+
+        return true;
+    }
+
+    /**
+     * @brief CPU 편집이 켜져 있는지 반환합니다.
+     */
+    bool Asset::UTexture2D::IsCpuEditable() const {
+        return mCpuEditable;
+    }
+
+    /**
+     * @brief 편집 가능한 0단계 밉의 픽셀 바이트를 반환합니다.
+     */
+    Uint8* Asset::UTexture2D::GetEditablePixels() {
+        return mCpuEditable && !mEditableMips.empty() ? mEditableMips[0].data() : nullptr;
+    }
+
+    /**
+     * @brief 편집 가능한 0단계 밉의 픽셀 바이트를 읽기 전용으로 반환합니다.
+     */
+    const Uint8* Asset::UTexture2D::GetEditablePixels() const {
+        return mCpuEditable && !mEditableMips.empty() ? mEditableMips[0].data() : nullptr;
+    }
+
+    /**
+     * @brief 0단계 밉에서 고친 사각형을 아래 밉에 다시 계산하고, GPU 리소스가 있으면 모든 밉의 해당 영역을 올립니다.
+     */
+    bool Asset::UTexture2D::CommitRegion(Uint32 X, Uint32 Y, Uint32 Width, Uint32 Height) {
+        if (!mCpuEditable || mEditableMips.empty() || Width == 0 || Height == 0 || X >= mSizeX || Y >= mSizeY || Width > mSizeX - X || Height > mSizeY - Y) {
+            return false;
+        }
+
+        const Uint32 MipCount{static_cast<Uint32>(mEditableMips.size())};
+        Core::TArray<D3D11_BOX> Boxes(MipCount);
+
+        for (Uint32 MipLevel{}; MipLevel < MipCount; ++MipLevel) {
+            const Uint32 MipWidth{std::max<Uint32>(mSizeX >> MipLevel, 1)};
+            const Uint32 MipHeight{std::max<Uint32>(mSizeY >> MipLevel, 1)};
+            const Uint32 Left{std::min(X >> MipLevel, MipWidth - 1)};
+            const Uint32 Top{std::min(Y >> MipLevel, MipHeight - 1)};
+            const Uint32 Right{std::min((X + Width - 1) >> MipLevel, MipWidth - 1)};
+            const Uint32 Bottom{std::min((Y + Height - 1) >> MipLevel, MipHeight - 1)};
+
+            if (MipLevel > 0) {
+                const Uint32 SourceWidth{std::max<Uint32>(mSizeX >> (MipLevel - 1), 1)};
+                const Uint32 SourceHeight{std::max<Uint32>(mSizeY >> (MipLevel - 1), 1)};
+                const Core::TArray<Uint8>& Source{mEditableMips[MipLevel - 1]};
+                Core::TArray<Uint8>& Target{mEditableMips[MipLevel]};
+
+                // 상자 필터: 아래 밉 한 픽셀은 위 밉의 2×2 픽셀 평균입니다.
+                for (Uint32 PixelY{Top}; PixelY <= Bottom; ++PixelY) {
+                    for (Uint32 PixelX{Left}; PixelX <= Right; ++PixelX) {
+                        const Uint32 SourceX0{std::min(PixelX * 2, SourceWidth - 1)};
+                        const Uint32 SourceX1{std::min(PixelX * 2 + 1, SourceWidth - 1)};
+                        const Uint32 SourceY0{std::min(PixelY * 2, SourceHeight - 1)};
+                        const Uint32 SourceY1{std::min(PixelY * 2 + 1, SourceHeight - 1)};
+
+                        for (Uint32 Channel{}; Channel < 4; ++Channel) {
+                            const auto At{[&](Uint32 SampleX, Uint32 SampleY) {
+                                return static_cast<Uint32>(Source[(static_cast<std::size_t>(SampleY) * SourceWidth + SampleX) * 4 + Channel]);
+                            }};
+
+                            Target[(static_cast<std::size_t>(PixelY) * MipWidth + PixelX) * 4 + Channel] = static_cast<Uint8>((At(SourceX0, SourceY0) + At(SourceX1, SourceY0) + At(SourceX0, SourceY1) + At(SourceX1, SourceY1) + 2) / 4);
+                        }
+                    }
+                }
+            }
+
+            Boxes[MipLevel] = D3D11_BOX{Left, Top, 0, Right + 1, Bottom + 1, 1};
+        }
+
+        // GPU 리소스가 아직 없으면 CPU 밉 체인만 갱신하며, 나중에 만들 때 이 체인이 초기 데이터가 됩니다.
+        if (mTexture == nullptr) {
+            return true;
+        }
+
+        Microsoft::WRL::ComPtr<ID3D11Device> Device{};
+        Microsoft::WRL::ComPtr<ID3D11DeviceContext> Context{};
+
+        mTexture->GetDevice(Device.GetAddressOf());
+
+        if (Device == nullptr) {
+            return false;
+        }
+
+        Device->GetImmediateContext(Context.GetAddressOf());
+
+        if (Context == nullptr) {
+            return false;
+        }
+
+        for (Uint32 MipLevel{}; MipLevel < MipCount; ++MipLevel) {
+            const Uint32 MipWidth{std::max<Uint32>(mSizeX >> MipLevel, 1)};
+            const D3D11_BOX& Box{Boxes[MipLevel]};
+            const Uint8* Source{mEditableMips[MipLevel].data() + (static_cast<std::size_t>(Box.top) * MipWidth + Box.left) * 4};
+
+            Context->UpdateSubresource(mTexture.Get(), D3D11CalcSubresource(MipLevel, 0, mMipLevels), &Box, Source, MipWidth * 4, 0);
+        }
+
+        return true;
+    }
+
+    /**
      * @brief DirectX 이미지에서 지원 형식의 픽셀과 DDS 데이터를 구성합니다.
      */
     bool Asset::UTexture2D::SetImageData(DirectX::ScratchImage& SourceImage, bool SRGB) {
@@ -525,6 +688,8 @@ namespace Asset {
             mFormat = Asset::ETextureFormat::BC7;
             mPixels = {};
             mDDSData.assign(Bytes, Bytes + DDSBlob.GetBufferSize());
+            mEditableMips.clear();
+            mCpuEditable = false;
             mSRGB = SRGB;
             mExternalResource = false;
 
@@ -626,6 +791,8 @@ namespace Asset {
         mFormat = Format;
         mPixels = std::move(Pixels);
         mDDSData = std::move(DDSData);
+        mEditableMips.clear();
+        mCpuEditable = false;
         mSRGB = SRGB;
         mExternalResource = false;
 

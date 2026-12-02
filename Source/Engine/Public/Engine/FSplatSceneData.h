@@ -51,6 +51,21 @@ namespace Engine {
         FVector2 mTerrainSize{1.0f, 1.0f};
 
         /**
+         * @brief 레이어별 타일링 변형 세기(0~1)이며 0이면 변형을 쓰지 않습니다.
+         */
+        FVector4 mVariationStrength{};
+
+        /**
+         * @brief 변형 노이즈 한 칸의 길이(m)입니다.
+         */
+        float mVariationCellSize{8.0f};
+
+        /**
+         * @brief 두 번째 샘플 UV의 회전 각도(도)입니다. 0이면 회전하지 않습니다.
+         */
+        float mVariationRotation{0.0f};
+
+        /**
          * @brief 타일링 UV를 구하는 좌표 공간입니다.
          */
         Engine::ESplatTilingSpace mTilingSpace{Engine::ESplatTilingSpace::Local};

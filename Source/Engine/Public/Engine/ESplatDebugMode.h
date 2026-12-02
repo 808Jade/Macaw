@@ -52,6 +52,14 @@ namespace Engine {
          */
         TilingUV,
         /**
+         * @brief 세기 1일 때의 변형 혼합 비율(매핑을 거친 노이즈)을 레이어 0, 1, 2의 RGB로 표시합니다. 세기와 레이어 가중치와 무관하게 칸 크기와 노이즈 무늬를 확인할 수 있습니다.
+         */
+        VariationNoise,
+        /**
+         * @brief 실제로 적용되는 변형 혼합량(노이즈 × 세기 × 레이어 가중치)을 레이어 0, 1, 2의 RGB로 표시합니다. 밝을수록 두 번째 샘플이 많이 섞입니다.
+         */
+        VariationApplied,
+        /**
          * @brief 지원하는 종류의 개수이며 실제 방식이 아닙니다.
          */
         Count UMETA(Hidden)

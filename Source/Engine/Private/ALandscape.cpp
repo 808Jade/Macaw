@@ -18,6 +18,7 @@
 #include "CoreUObject/Reflection/NewObject.h"
 #include "Engine/Component/ULandscapeComponent.h"
 #include "Engine/Component/USceneComponent.h"
+#include "Engine/EWorldType.h"
 #include "Engine/UWorld.h"
 #include "PhysicsRuntime/FPhysicsRuntime.h"
 #include "PhysicsRuntime/UBodySetup.h"
@@ -69,7 +70,8 @@ namespace Engine {
           mTileLength0{4_m},
           mTileLength1{4_m},
           mTileLength2{4_m},
-          mTileLength3{4_m} {
+          mTileLength3{4_m},
+          mVariationCellSize{8_m} {
     }
 
     /**
@@ -1161,6 +1163,135 @@ namespace Engine {
     }
 
     /**
+     * @brief 레이어의 타일링 변형 세기를 반환합니다.
+     */
+    float Engine::ALandscape::GetTilingVariation(Index_t Layer) const {
+        const Core::TStaticArray<float, 4> Strengths{mTilingVariation0, mTilingVariation1, mTilingVariation2, mTilingVariation3};
+
+        return Layer < Strengths.size() ? Strengths[Layer] : 0.0f;
+    }
+
+    /**
+     * @brief 레이어의 타일링 변형 세기를 바꿉니다.
+     */
+    bool Engine::ALandscape::SetTilingVariation(Index_t Layer, float Strength) {
+        if (Layer >= 4 || !std::isfinite(Strength) || Strength < 0.0f || Strength > 1.0f) {
+            return false;
+        }
+
+        float& Target{Layer == 0 ? mTilingVariation0 : Layer == 1 ? mTilingVariation1 : Layer == 2 ? mTilingVariation2 : mTilingVariation3};
+
+        if (Target != Strength) {
+            Target = Strength;
+            MarkComponentsRenderStateDirty();
+        }
+
+        return true;
+    }
+
+    /**
+     * @brief 타일링 변형 노이즈 한 칸의 길이를 반환합니다.
+     */
+    Core::FLength Engine::ALandscape::GetVariationCellSize() const {
+        return mVariationCellSize;
+    }
+
+    /**
+     * @brief 타일링 변형 노이즈 한 칸의 길이를 바꿉니다.
+     */
+    bool Engine::ALandscape::SetVariationCellSize(Core::FLength Length) {
+        if (!Length.IsFinite() || Length <= 0_m) {
+            return false;
+        }
+
+        if (mVariationCellSize != Length) {
+            mVariationCellSize = Length;
+            MarkComponentsRenderStateDirty();
+        }
+
+        return true;
+    }
+
+    /**
+     * @brief 타일링 변형의 두 번째 샘플 UV 회전 각도(도)를 반환합니다.
+     */
+    float Engine::ALandscape::GetVariationRotation() const {
+        return mVariationRotation;
+    }
+
+    /**
+     * @brief 타일링 변형의 두 번째 샘플 UV 회전 각도(도)를 바꿉니다.
+     */
+    bool Engine::ALandscape::SetVariationRotation(float Degrees) {
+        if (!std::isfinite(Degrees) || Degrees < 0.0f || Degrees > 360.0f) {
+            return false;
+        }
+
+        if (mVariationRotation != Degrees) {
+            mVariationRotation = Degrees;
+            MarkComponentsRenderStateDirty();
+        }
+
+        return true;
+    }
+
+    /**
+     * @brief 레이어 0 타일링 변형 세기를 반환합니다.
+     */
+    float Engine::ALandscape::GetTilingVariation0() const {
+        return mTilingVariation0;
+    }
+
+    /**
+     * @brief 레이어 0 타일링 변형 세기를 바꿉니다.
+     */
+    bool Engine::ALandscape::SetTilingVariation0(float Strength) {
+        return SetTilingVariation(0, Strength);
+    }
+
+    /**
+     * @brief 레이어 1 타일링 변형 세기를 반환합니다.
+     */
+    float Engine::ALandscape::GetTilingVariation1() const {
+        return mTilingVariation1;
+    }
+
+    /**
+     * @brief 레이어 1 타일링 변형 세기를 바꿉니다.
+     */
+    bool Engine::ALandscape::SetTilingVariation1(float Strength) {
+        return SetTilingVariation(1, Strength);
+    }
+
+    /**
+     * @brief 레이어 2 타일링 변형 세기를 반환합니다.
+     */
+    float Engine::ALandscape::GetTilingVariation2() const {
+        return mTilingVariation2;
+    }
+
+    /**
+     * @brief 레이어 2 타일링 변형 세기를 바꿉니다.
+     */
+    bool Engine::ALandscape::SetTilingVariation2(float Strength) {
+        return SetTilingVariation(2, Strength);
+    }
+
+    /**
+     * @brief 레이어 3 타일링 변형 세기를 반환합니다.
+     */
+    float Engine::ALandscape::GetTilingVariation3() const {
+        return mTilingVariation3;
+    }
+
+    /**
+     * @brief 레이어 3 타일링 변형 세기를 바꿉니다.
+     */
+    bool Engine::ALandscape::SetTilingVariation3(float Strength) {
+        return SetTilingVariation(3, Strength);
+    }
+
+    /**
      * @brief 레이어 타일링 UV를 구하는 좌표 공간을 반환합니다.
      */
     Engine::ESplatTilingSpace Engine::ALandscape::GetTilingSpace() const {
@@ -1230,7 +1361,7 @@ namespace Engine {
         }
 
         Engine::FSplatSceneData Data{};
-        Data.mSplatMap = mTextures[0];
+        Data.mSplatMap = mRuntimeSplatMap != nullptr ? mRuntimeSplatMap.get() : mTextures[0].Get();
 
         for (Index_t Layer{}; Layer < 4; ++Layer) {
             Data.mLayerAlbedo[Layer] = mTextures[1 + Layer];
@@ -1246,10 +1377,244 @@ namespace Engine {
             Data.mTerrainSize = {Spacing * static_cast<float>(std::max<Uint32>(Heightmap->GetWidth(), 2) - 1), Spacing * static_cast<float>(std::max<Uint32>(Heightmap->GetHeight(), 2) - 1)};
         }
 
+        Data.mVariationStrength = {mTilingVariation0, mTilingVariation1, mTilingVariation2, mTilingVariation3};
+        Data.mVariationCellSize = mVariationCellSize.GetBase();
+        Data.mVariationRotation = mVariationRotation;
         Data.mTilingSpace = mTilingSpace;
         Data.mDebugMode = mSplatDebugMode;
 
         return Data;
+    }
+
+    namespace {
+
+        /**
+         * @brief 스플랫 레이어 번호가 저장된 픽셀 바이트의 몇 번째인지 반환합니다.
+         * @details BGRA8은 바이트가 B,G,R,A 순이라 레이어 0(R)이 2번째 바이트입니다.
+         */
+        std::size_t GetLayerByte(Asset::ETextureFormat Format, Index_t Layer) {
+            static constexpr std::size_t BGRAOrder[4]{2, 1, 0, 3};
+
+            return Format == Asset::ETextureFormat::BGRA8 ? BGRAOrder[Layer] : static_cast<std::size_t>(Layer);
+        }
+
+    }
+
+    /**
+     * @brief 스플랫 맵의 런타임 복사본을 만듭니다.
+     */
+    bool Engine::ALandscape::EnsureRuntimeSplatMap() {
+        if (mRuntimeSplatMap != nullptr) {
+            return true;
+        }
+
+        const Engine::UWorld* World{GetWorld()};
+
+        // 에디터 월드는 원본 에셋을 보여 주는 곳이므로 복사본을 만들지 않습니다.
+        if (World == nullptr || (World->GetWorldType() != Engine::EWorldType::PIE && World->GetWorldType() != Engine::EWorldType::Game)) {
+            return false;
+        }
+
+        if (!mSplatTexturesResolved) {
+            ResolveSplatTextures();
+        }
+
+        const Asset::UTexture2D* Source{mTextures[0].Get()};
+
+        if (Source == nullptr) {
+            return false;
+        }
+
+        auto Copy{CoreUObject::NewObject<Asset::UTexture2D>()};
+        const bool Copied{!Source->GetDDSData().empty() ? Copy->SetDDSData(Source->GetDDSData(), false) : Copy->SetPixels(Source->GetSizeX(), Source->GetSizeY(), Source->GetFormat(), Source->GetPixels())};
+
+        if (!Copied || !Copy->SetSRGB(false) || !Copy->EnableCpuEditing()) {
+            return false;
+        }
+
+        mRuntimeSplatMap = std::move(Copy);
+
+        // 이미 만든 프록시가 원본을 가리키므로 한 번 다시 만들어 복사본으로 바꿉니다.
+        MarkComponentsRenderStateDirty();
+
+        return true;
+    }
+
+    /**
+     * @brief 런타임 스플랫 복사본이 있는지 반환합니다.
+     */
+    bool Engine::ALandscape::HasRuntimeSplatMap() const {
+        return mRuntimeSplatMap != nullptr;
+    }
+
+    /**
+     * @brief 월드 위치를 스플랫 맵 UV로 바꿉니다.
+     */
+    bool Engine::ALandscape::WorldToSplatUV(const FVector& WorldLocation, float& OutU, float& OutV) {
+        const Asset::FHeightmap* Heightmap{HasLandscapeComponents() ? GetHeightmap() : nullptr};
+
+        if (Heightmap == nullptr) {
+            return false;
+        }
+
+        Int32 OffsetX{};
+        Int32 OffsetY{};
+        GetHeightmapOffsets(*Heightmap, OffsetX, OffsetY);
+
+        // 메시 정점 (x, y)의 UV는 (x - Offset) / (크기 - 1)이므로 같은 식을 연속 좌표에 적용합니다.
+        const FVector Local{GetLandscapeTransform().InverseTransformPosition(WorldLocation)};
+        const float Spacing{mCellSize.GetBase()};
+        const float PixelX{Local.x / Spacing - static_cast<float>(OffsetX)};
+        const float PixelY{Local.y / Spacing - static_cast<float>(OffsetY)};
+        const float U{PixelX / static_cast<float>(std::max<Uint32>(Heightmap->GetWidth() - 1, 1))};
+        const float V{PixelY / static_cast<float>(std::max<Uint32>(Heightmap->GetHeight() - 1, 1))};
+
+        // 부정형 비교로 NaN도 범위 밖으로 걸러냅니다.
+        if (!(U >= 0.0f && U <= 1.0f && V >= 0.0f && V <= 1.0f)) {
+            return false;
+        }
+
+        OutU = U;
+        OutV = V;
+
+        return true;
+    }
+
+    /**
+     * @brief 월드 위치의 스플랫 가중치를 이중선형으로 읽습니다.
+     */
+    bool Engine::ALandscape::SampleSplatWeights(const FVector& WorldLocation, FVector4& OutWeights) {
+        float U{};
+        float V{};
+
+        if (!WorldToSplatUV(WorldLocation, U, V)) {
+            return false;
+        }
+
+        if (!mSplatTexturesResolved) {
+            ResolveSplatTextures();
+        }
+
+        const Asset::UTexture2D* Texture{mRuntimeSplatMap != nullptr ? mRuntimeSplatMap.get() : mTextures[0].Get()};
+
+        if (Texture == nullptr) {
+            return false;
+        }
+
+        const Uint8* Pixels{mRuntimeSplatMap != nullptr ? mRuntimeSplatMap->GetEditablePixels() : Texture->GetPixels().data()};
+        const Uint32 Width{Texture->GetSizeX()};
+        const Uint32 Height{Texture->GetSizeY()};
+        const Asset::ETextureFormat Format{Texture->GetFormat()};
+
+        if (Pixels == nullptr || Width == 0 || Height == 0 || (Format != Asset::ETextureFormat::RGBA8 && Format != Asset::ETextureFormat::BGRA8)) {
+            return false;
+        }
+
+        // 셰이더의 이중선형 샘플링과 같이 텍셀 중심이 +0.5인 좌표입니다.
+        const float TexelX{std::clamp(U * static_cast<float>(Width) - 0.5f, 0.0f, static_cast<float>(Width - 1))};
+        const float TexelY{std::clamp(V * static_cast<float>(Height) - 0.5f, 0.0f, static_cast<float>(Height - 1))};
+        const Uint32 X0{static_cast<Uint32>(TexelX)};
+        const Uint32 Y0{static_cast<Uint32>(TexelY)};
+        const Uint32 X1{std::min(X0 + 1, Width - 1)};
+        const Uint32 Y1{std::min(Y0 + 1, Height - 1)};
+        const float AlphaX{TexelX - static_cast<float>(X0)};
+        const float AlphaY{TexelY - static_cast<float>(Y0)};
+        float Result[4]{};
+
+        for (Index_t Layer{}; Layer < 4; ++Layer) {
+            const std::size_t Byte{GetLayerByte(Format, Layer)};
+            const auto At{[&](Uint32 X, Uint32 Y) {
+                return static_cast<float>(Pixels[(static_cast<std::size_t>(Y) * Width + X) * 4 + Byte]) / 255.0f;
+            }};
+
+            Result[Layer] = std::lerp(std::lerp(At(X0, Y0), At(X1, Y0), AlphaX), std::lerp(At(X0, Y1), At(X1, Y1), AlphaX), AlphaY);
+        }
+
+        OutWeights = FVector4{Result[0], Result[1], Result[2], Result[3]};
+
+        return true;
+    }
+
+    /**
+     * @brief 월드 위치 주변의 가중치를 한 레이어에서 다른 레이어로 옮깁니다.
+     */
+    bool Engine::ALandscape::PaintSplatTransfer(const FVector& WorldLocation, Core::FLength Radius, Index_t FromLayer, Index_t ToLayer, float Amount) {
+        if (mRuntimeSplatMap == nullptr || FromLayer >= 4 || ToLayer >= 4 || FromLayer == ToLayer || !(Amount > 0.0f)) {
+            return false;
+        }
+
+        float U{};
+        float V{};
+
+        if (!WorldToSplatUV(WorldLocation, U, V)) {
+            return false;
+        }
+
+        const Asset::FHeightmap* Heightmap{GetHeightmap()};
+        Uint8* Pixels{mRuntimeSplatMap->GetEditablePixels()};
+        const Uint32 Width{mRuntimeSplatMap->GetSizeX()};
+        const Uint32 Height{mRuntimeSplatMap->GetSizeY()};
+        const Asset::ETextureFormat Format{mRuntimeSplatMap->GetFormat()};
+
+        if (Heightmap == nullptr || Pixels == nullptr || Width == 0 || Height == 0) {
+            return false;
+        }
+
+        // 스플랫 한 텍셀의 지형 로컬 길이: 하이트맵 전체 범위를 텍스처 폭으로 나눕니다.
+        const float TerrainWidth{mCellSize.GetBase() * static_cast<float>(std::max<Uint32>(Heightmap->GetWidth(), 2) - 1)};
+        const float TerrainHeight{mCellSize.GetBase() * static_cast<float>(std::max<Uint32>(Heightmap->GetHeight(), 2) - 1)};
+        // 반지름이 한 텍셀보다 작으면 어떤 텍셀도 원 안에 들지 못하므로 최소 1.5텍셀을 보장합니다.
+        const float RadiusX{std::max(Radius.GetBase() / (TerrainWidth / static_cast<float>(Width)), 1.5f)};
+        const float RadiusY{std::max(Radius.GetBase() / (TerrainHeight / static_cast<float>(Height)), 1.5f)};
+        const float CenterX{U * static_cast<float>(Width) - 0.5f};
+        const float CenterY{V * static_cast<float>(Height) - 0.5f};
+        const Int32 MinX{std::max<Int32>(static_cast<Int32>(std::floor(CenterX - RadiusX)), 0)};
+        const Int32 MaxX{std::min<Int32>(static_cast<Int32>(std::ceil(CenterX + RadiusX)), static_cast<Int32>(Width) - 1)};
+        const Int32 MinY{std::max<Int32>(static_cast<Int32>(std::floor(CenterY - RadiusY)), 0)};
+        const Int32 MaxY{std::min<Int32>(static_cast<Int32>(std::ceil(CenterY + RadiusY)), static_cast<Int32>(Height) - 1)};
+
+        if (MinX > MaxX || MinY > MaxY) {
+            return false;
+        }
+
+        const std::size_t FromByte{GetLayerByte(Format, FromLayer)};
+        const std::size_t ToByte{GetLayerByte(Format, ToLayer)};
+        const float Strength{std::clamp(Amount, 0.0f, 1.0f)};
+        bool Changed{};
+
+        for (Int32 Y{MinY}; Y <= MaxY; ++Y) {
+            for (Int32 X{MinX}; X <= MaxX; ++X) {
+                const float DeltaX{(static_cast<float>(X) - CenterX) / RadiusX};
+                const float DeltaY{(static_cast<float>(Y) - CenterY) / RadiusY};
+                const float Distance{std::sqrt(DeltaX * DeltaX + DeltaY * DeltaY)};
+
+                if (Distance >= 1.0f) {
+                    continue;
+                }
+
+                // 가장자리로 갈수록 0에 가까워지는 smoothstep 감쇠입니다.
+                const float Falloff{1.0f - Distance};
+                const float Weight{Strength * Falloff * Falloff * (3.0f - 2.0f * Falloff)};
+                Uint8* Texel{Pixels + (static_cast<std::size_t>(Y) * Width + static_cast<std::size_t>(X)) * 4};
+
+                // 합을 유지하도록 줄인 만큼 대상 레이어에 더하며, 8비트 반올림 손실을 없앱니다.
+                const Uint32 Moved{std::min<Uint32>(static_cast<Uint32>(std::lround(static_cast<float>(Texel[FromByte]) * Weight)), 255u - Texel[ToByte])};
+
+                if (Moved == 0) {
+                    continue;
+                }
+
+                Texel[FromByte] = static_cast<Uint8>(Texel[FromByte] - Moved);
+                Texel[ToByte] = static_cast<Uint8>(Texel[ToByte] + Moved);
+                Changed = true;
+            }
+        }
+
+        if (!Changed) {
+            return true;
+        }
+
+        return mRuntimeSplatMap->CommitRegion(static_cast<Uint32>(MinX), static_cast<Uint32>(MinY), static_cast<Uint32>(MaxX - MinX + 1), static_cast<Uint32>(MaxY - MinY + 1));
     }
 
 }

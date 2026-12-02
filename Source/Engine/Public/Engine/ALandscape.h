@@ -10,6 +10,7 @@
 #include "Core/Literals/QuantityTypes.h"
 #include "Core/Math/FTransform.h"
 #include "Core/Math/FVector.h"
+#include "Core/Math/FVector4.h"
 #include "Core/ReflectionMacros.h"
 #include "Core/Types.h"
 #include "Engine/AActor.h"
@@ -535,6 +536,83 @@ namespace Engine {
         bool SetTileLength3(Core::FLength Length);
 
         /**
+         * @brief 레이어의 타일링 변형 세기(0~1)를 반환합니다. 0이면 변형을 쓰지 않습니다.
+         * @param Layer 레이어 번호 0~3입니다.
+         */
+        float GetTilingVariation(Index_t Layer) const;
+
+        /**
+         * @brief 레이어의 타일링 변형 세기를 바꿉니다.
+         * @param Layer 레이어 번호 0~3입니다.
+         * @param Strength 0~1 사이의 유한한 값입니다.
+         * @return 값이 유효해 반영하면 true입니다.
+         */
+        bool SetTilingVariation(Index_t Layer, float Strength);
+
+        /**
+         * @brief 타일링 변형 노이즈 한 칸의 길이를 반환합니다.
+         */
+        Core::FLength GetVariationCellSize() const;
+
+        /**
+         * @brief 타일링 변형 노이즈 한 칸의 길이를 바꿉니다.
+         * @return 0보다 큰 유한한 길이이면 true입니다.
+         */
+        bool SetVariationCellSize(Core::FLength Length);
+
+        /**
+         * @brief 타일링 변형의 두 번째 샘플 UV 회전 각도(도)를 반환합니다.
+         */
+        float GetVariationRotation() const;
+
+        /**
+         * @brief 타일링 변형의 두 번째 샘플 UV 회전 각도를 바꿉니다. 0이면 회전하지 않습니다.
+         * @param Degrees 0~360 사이의 유한한 각도입니다.
+         * @return 값이 유효해 반영하면 true입니다.
+         */
+        bool SetVariationRotation(float Degrees);
+
+        /**
+         * @brief 레이어 0 타일링 변형 세기를 반환합니다.
+         */
+        float GetTilingVariation0() const;
+
+        /**
+         * @brief 레이어 0 타일링 변형 세기를 바꿉니다.
+         */
+        bool SetTilingVariation0(float Strength);
+
+        /**
+         * @brief 레이어 1 타일링 변형 세기를 반환합니다.
+         */
+        float GetTilingVariation1() const;
+
+        /**
+         * @brief 레이어 1 타일링 변형 세기를 바꿉니다.
+         */
+        bool SetTilingVariation1(float Strength);
+
+        /**
+         * @brief 레이어 2 타일링 변형 세기를 반환합니다.
+         */
+        float GetTilingVariation2() const;
+
+        /**
+         * @brief 레이어 2 타일링 변형 세기를 바꿉니다.
+         */
+        bool SetTilingVariation2(float Strength);
+
+        /**
+         * @brief 레이어 3 타일링 변형 세기를 반환합니다.
+         */
+        float GetTilingVariation3() const;
+
+        /**
+         * @brief 레이어 3 타일링 변형 세기를 바꿉니다.
+         */
+        bool SetTilingVariation3(float Strength);
+
+        /**
          * @brief 레이어 타일링 UV를 구하는 좌표 공간을 반환합니다.
          */
         Engine::ESplatTilingSpace GetTilingSpace() const;
@@ -579,6 +657,49 @@ namespace Engine {
          * @return 스플랫 프록시 데이터입니다. 하이트맵이 없으면 지형 크기는 기본값입니다.
          */
         Engine::FSplatSceneData GetSplatSceneData();
+
+        /**
+         * @brief 스플랫 맵의 런타임 복사본을 만들어 이후 렌더에 쓰게 합니다.
+         * @details PIE·게임 월드에서만 만들며, 에디터 월드는 거부합니다. 원본 텍스처는 에디터와 PIE가 공유하므로 건드리지 않습니다.
+         *          복사본은 CPU 편집이 켜져 있어 PaintSplatTransfer로 고친 영역이 GPU에 바로 올라갑니다.
+         * @return 복사본이 있거나 새로 만들었으면 true입니다.
+         */
+        bool EnsureRuntimeSplatMap();
+
+        /**
+         * @brief 런타임 스플랫 복사본이 있는지 반환합니다.
+         */
+        bool HasRuntimeSplatMap() const;
+
+        /**
+         * @brief 월드 위치를 스플랫 맵 UV(하이트맵 전체 기준 0~1)로 바꿉니다.
+         * @param[in] WorldLocation 월드 위치이며 XY만 씁니다.
+         * @param[out] OutU 가로 UV를 받습니다.
+         * @param[out] OutV 세로 UV를 받습니다.
+         * @return 위치가 하이트맵 범위 안이면 true입니다.
+         */
+        bool WorldToSplatUV(const FVector& WorldLocation, float& OutU, float& OutV);
+
+        /**
+         * @brief 월드 위치의 스플랫 가중치(레이어 0~3, 0~1)를 이중선형으로 읽습니다.
+         * @details 런타임 복사본이 있으면 그것을, 없으면 원본 0단계 밉을 읽습니다.
+         * @param[in] WorldLocation 월드 위치입니다.
+         * @param[out] OutWeights x,y,z,w에 레이어 0,1,2,3 가중치를 받습니다.
+         * @return 읽었으면 true입니다.
+         */
+        bool SampleSplatWeights(const FVector& WorldLocation, FVector4& OutWeights);
+
+        /**
+         * @brief 월드 위치 주변의 가중치를 한 레이어에서 다른 레이어로 옮깁니다.
+         * @details 원 안 텍셀마다 smoothstep 감쇠를 곱한 만큼 FromLayer를 줄이고 ToLayer를 같은 양만큼 늘려 합을 유지합니다.
+         * @param[in] WorldLocation 중심 월드 위치입니다.
+         * @param[in] Radius 지형 로컬 길이 반지름입니다.
+         * @param[in] FromLayer 줄일 레이어 0~3입니다.
+         * @param[in] ToLayer 늘릴 레이어 0~3입니다.
+         * @param[in] Amount 중심에서 옮길 비율 0~1입니다.
+         * @return 런타임 복사본에 반영했으면 true입니다.
+         */
+        bool PaintSplatTransfer(const FVector& WorldLocation, Core::FLength Radius, Index_t FromLayer, Index_t ToLayer, float Amount);
 
         /**
          * @brief 머티리얼이 없을 때 쓰는 SplatBasic 머티리얼을 처음 필요할 때 만들어 반환합니다.
@@ -828,6 +949,42 @@ namespace Engine {
         Core::FLength mTileLength3{};
 
         /**
+         * @brief 레이어 0의 타일링 변형 세기(0~1)입니다. 0이면 꺼집니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer0Variation", Getter = GetTilingVariation0, Setter = SetTilingVariation0)
+        float mTilingVariation0{0.0f};
+
+        /**
+         * @brief 레이어 1의 타일링 변형 세기(0~1)입니다. 0이면 꺼집니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer1Variation", Getter = GetTilingVariation1, Setter = SetTilingVariation1)
+        float mTilingVariation1{0.0f};
+
+        /**
+         * @brief 레이어 2의 타일링 변형 세기(0~1)입니다. 0이면 꺼집니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer2Variation", Getter = GetTilingVariation2, Setter = SetTilingVariation2)
+        float mTilingVariation2{0.0f};
+
+        /**
+         * @brief 레이어 3의 타일링 변형 세기(0~1)입니다. 0이면 꺼집니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer3Variation", Getter = GetTilingVariation3, Setter = SetTilingVariation3)
+        float mTilingVariation3{0.0f};
+
+        /**
+         * @brief 타일링 변형 노이즈 한 칸의 길이입니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "VariationCellSize", Getter = GetVariationCellSize, Setter = SetVariationCellSize)
+        Core::FLength mVariationCellSize{};
+
+        /**
+         * @brief 타일링 변형의 두 번째 샘플 UV 회전 각도(도, 0~360)입니다. 0이면 회전하지 않습니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "VariationRotation", Getter = GetVariationRotation, Setter = SetVariationRotation)
+        float mVariationRotation{0.0f};
+
+        /**
          * @brief 레이어 타일링 UV를 구하는 좌표 공간입니다.
          */
         UPROPERTY(Edit, Serialize, Category = "Splat", Getter = GetTilingSpace, Setter = SetTilingSpace)
@@ -868,6 +1025,11 @@ namespace Engine {
          * @brief 에셋 관리자가 있을 때 저장된 경로로 스플랫 텍스처를 한 번 읽었는지 나타냅니다.
          */
         bool mSplatTexturesResolved{};
+
+        /**
+         * @brief PIE·게임 중 편집하는 스플랫 맵 복사본이며 직렬화하지 않습니다. 소유는 이 액터입니다.
+         */
+        std::unique_ptr<Asset::UTexture2D> mRuntimeSplatMap{};
     };
 
 }

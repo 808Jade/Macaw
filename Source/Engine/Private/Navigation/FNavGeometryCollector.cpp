@@ -11,6 +11,7 @@
 #include "Engine/AActor.h"
 #include "Engine/ANavMeshBoundsVolume.h"
 #include "Engine/Component/UBoxComponent.h"
+#include "Engine/Component/UNavModifierComponent.h"
 #include "Engine/Component/ULandscapeComponent.h"
 #include "Engine/Component/UStaticMeshComponent.h"
 #include "Engine/ULevel.h"
@@ -21,7 +22,7 @@
 namespace Engine {
 
     /**
-     * @brief 영속 레벨의 고정된 충돌 스태틱 메시와 지형, 내비메시 영역을 모읍니다.
+     * @brief 영속 레벨의 고정된 충돌 스태틱 메시와 지형, 내비메시 영역, 내비 수정자를 모읍니다.
      */
     Engine::FNavGeometry Engine::FNavGeometryCollector::Collect(const Engine::UWorld& World) {
         Engine::FNavGeometry Geometry{};
@@ -48,6 +49,8 @@ namespace Engine {
                     if (Mesh->IsCollisionEnabled() && Mesh->GetCollisionEnabled() != PhysicsRuntime::ECollisionEnabled::NoCollision && !Mesh->GetBodyInstance().ShouldSimulatePhysics()) {
                         Append(Mesh->GetMeshData(), Mesh->GetWorldMatrix(), Geometry);
                     }
+                } else if (const auto* Modifier{CoreUObject::Cast<Engine::UNavModifierComponent>(Component.get())}) {
+                    Geometry.mModifiers.push_back(Modifier->GetBlockerBox());
                 } else if (const auto* Landscape{CoreUObject::Cast<Engine::ULandscapeComponent>(Component.get())}) {
                     // 지형은 아직 충돌 형상이 없으므로 충돌 설정만 확인하고 렌더 메시를 씁니다.
                     if (Landscape->GetCollisionEnabled() != PhysicsRuntime::ECollisionEnabled::NoCollision) {

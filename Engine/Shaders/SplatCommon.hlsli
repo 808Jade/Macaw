@@ -7,7 +7,7 @@
 #define MacawSplatCommonIncluded
 
 /**
- * @brief 스플랫 지형 한 개의 타일링·디버그 상수입니다. 뒤쪽 칸은 노이즈, 회전, 고도 규칙, 젖음 같은 후속 기능을 위해 비워 둡니다.
+ * @brief 스플랫 지형 한 개의 타일링·디버그 상수입니다. 변형 파라미터의 W 칸은 고도 규칙, 젖음 같은 후속 기능을 위해 비워 둡니다.
  */
 cbuffer SplatConstants : register(b6) {
     /**
@@ -25,8 +25,15 @@ cbuffer SplatConstants : register(b6) {
      */
     float4 SplatParameters;
 
-    float4 SplatReserved0;
-    float4 SplatReserved1;
+    /**
+     * @brief 레이어 0~3의 타일링 변형 세기(0~1)입니다. 0이면 그 레이어는 변형 없이 한 번만 샘플합니다.
+     */
+    float4 SplatVariationStrength;
+
+    /**
+     * @brief X는 변형 노이즈 한 칸의 길이(m), YZ는 두 번째 샘플 UV 회전의 cos, sin이며, W는 예비입니다.
+     */
+    float4 SplatVariationParameters;
 };
 
 /**

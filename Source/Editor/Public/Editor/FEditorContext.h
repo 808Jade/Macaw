@@ -866,6 +866,12 @@ namespace Editor {
         bool IsClothDebugDrawEnabled() const;
 
         /**
+         * @brief 내비메시를 뷰포트에 표시하도록 켜 두었는지 반환합니다.
+         * @return 켜져 있으면 true입니다. PIE 뷰포트가 이 값을 따라 내비메시를 그립니다.
+         */
+        bool IsNavMeshShown() const;
+
+        /**
          * @brief 컴포넌트 천 시뮬레이션 결과를 뷰포트에 그릴지 설정합니다.
          * @param[in] Enable 그릴지 지정합니다.
          */
@@ -924,6 +930,11 @@ namespace Editor {
          * @brief 현재 월드의 형상으로 내비메시를 빌드해 표시하고 결과를 콘솔에 남깁니다. 실패하면 기존 내비메시를 유지합니다.
          */
         void BuildNavMesh();
+
+        /**
+         * @brief 다시 빌드하지 않고 월드가 가진 내비메시를 표시합니다. 없으면 콘솔에 알립니다.
+         */
+        void ShowNavMesh();
 
         /**
          * @brief 선택한 두 액터의 발 위치 사이 경로를 찾아 표시하고 결과를 콘솔에 남깁니다.

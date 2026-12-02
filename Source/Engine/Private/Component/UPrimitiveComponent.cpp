@@ -125,6 +125,22 @@ namespace Engine {
     }
 
     /**
+     * @brief 포즈 업로드가 필요함을 표시하고 프레임 말 갱신을 예약합니다.
+     */
+    void Engine::UPrimitiveComponent::MarkRenderPoseDirty() {
+        mRenderPoseDirty = true;
+
+        QueueUpdate();
+    }
+
+    /**
+     * @brief 포즈 전용 갱신을 지원하지 않는 컴포넌트는 false를 반환해 프록시 전체 재생성으로 돌아가게 합니다.
+     */
+    bool Engine::UPrimitiveComponent::CreatePoseUpdate(Engine::FPrimitivePoseUpdate&) const {
+        return false;
+    }
+
+    /**
      * @brief 같은 컴포넌트를 중복 예약하지 않고 월드의 갱신 큐에 넣습니다.
      */
     void Engine::UPrimitiveComponent::QueueUpdate() {
@@ -157,6 +173,7 @@ namespace Engine {
 
             mRenderStateDirty = false;
             mRenderTransformDirty = false;
+            mRenderPoseDirty = false;
 
             return;
         }
@@ -167,14 +184,21 @@ namespace Engine {
             Scene->AddPrimitive(CreateSceneProxy());
 
             mRenderStateCreated = true;
-        } else if (mRenderTransformDirty) {
-            const Engine::FPrimitiveSceneProxy Proxy{CreateSceneProxy()};
+        } else if (mRenderPoseDirty) {
+            // 포즈 갱신은 월드 행렬과 경계도 함께 보내므로 변환 갱신을 겸합니다. 지원하지 않거나 장면이 거절하면 프록시 전체를 다시 만듭니다.
+            Engine::FPrimitivePoseUpdate Update{};
 
-            Scene->UpdatePrimitiveTransform(Proxy.mId, Proxy.mWorld, Proxy.mBounds);
+            if (!CreatePoseUpdate(Update) || !Scene->UpdatePrimitivePose(GetGuid(), std::move(Update))) {
+                Scene->AddPrimitive(CreateSceneProxy());
+            }
+        } else if (mRenderTransformDirty) {
+            // 프록시 전체를 만들지 않고 변환 갱신에 쓰는 월드 행렬과 경계만 구합니다.
+            Scene->UpdatePrimitiveTransform(GetGuid(), GetWorldMatrix(), GetWorldBounds());
         }
 
         mRenderStateDirty = false;
         mRenderTransformDirty = false;
+        mRenderPoseDirty = false;
     }
 
     /**

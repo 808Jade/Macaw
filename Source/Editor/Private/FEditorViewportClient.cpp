@@ -21,6 +21,8 @@
 #include "Engine/MeshPicking.h"
 #include "Engine/PrimitiveMesh.h"
 #include "Engine/Component/ULandscapeComponent.h"
+#include "Engine/ALandscape.h"
+#include "Asset/FMeshData.h"
 #include "Engine/Component/UShapeComponent.h"
 #include "Engine/Component/USkeletalMeshComponent.h"
 #include "Engine/ULevel.h"
@@ -663,6 +665,11 @@ namespace Editor {
                         }
                     }
                 }
+
+                // 지형은 LandscapeComponent마다 상자를 그리지 않는 대신, 선택한 지형의 바깥 테두리를 지형 높이를 따라 그립니다.
+                if (Highlight) {
+                    DrawLandscapeSelection(*Actor, SelectedComponent != nullptr && SelectedComponent->GetOwner() == Actor.get() ? CoreUObject::Cast<Engine::ULandscapeComponent>(SelectedComponent) : nullptr);
+                }
             }
         }
 
@@ -1278,6 +1285,104 @@ namespace Editor {
         const FVector Extent{std::abs(Right.x) * HalfWidth + std::abs(Up.x) * HalfHeight, std::abs(Right.y) * HalfWidth + std::abs(Up.y) * HalfHeight, std::abs(Right.z) * HalfWidth + std::abs(Up.z) * HalfHeight};
 
         return {Center - Extent, Center + Extent};
+    }
+
+    /**
+     * @brief 이웃 LandscapeComponent가 없는 변의 정점을 차례로 이어 선택한 지형의 바깥 테두리를 그립니다.
+     */
+    void Editor::FEditorViewportClient::DrawLandscapeSelection(const Engine::AActor& Actor, const Engine::ULandscapeComponent* SelectedLandscapeComponent) {
+        const auto* Landscape{CoreUObject::Cast<Engine::ALandscape>(&Actor)};
+
+        if (Landscape == nullptr) {
+            return;
+        }
+
+        const Uint32 SubsectionSizeQuads{Landscape->GetSubsectionSizeQuads()};
+        const Uint32 NumSubsections{Landscape->GetNumSubsections()};
+        const Uint32 ComponentSizeQuads{Landscape->GetComponentSizeQuads()};
+
+        if (SubsectionSizeQuads == 0 || NumSubsections == 0 || ComponentSizeQuads == 0) {
+            return;
+        }
+
+        const auto MakeKey{[](Uint32 X, Uint32 Y) {
+            return (static_cast<Uint64>(X) << 32) | Y;
+        }};
+
+        // 바깥 변을 가리려고 메시가 있는 LandscapeComponent의 (X, Y) 위치를 모읍니다. 가운데가 빠진 지형도 빈 곳의 둘레를 그립니다.
+        Core::TArray<Uint64> Occupied{};
+
+        for (const auto& Component : Actor.GetComponents()) {
+            if (const auto* LandscapeComponent{CoreUObject::Cast<Engine::ULandscapeComponent>(Component.get())}; LandscapeComponent != nullptr && LandscapeComponent->ShouldCreateRenderState()) {
+                Occupied.push_back(MakeKey(LandscapeComponent->GetSectionBaseX() / ComponentSizeQuads, LandscapeComponent->GetSectionBaseY() / ComponentSizeQuads));
+            }
+        }
+
+        const auto HasComponent{[&](Int32 X, Int32 Y) {
+            return X >= 0 && Y >= 0 && std::find(Occupied.begin(), Occupied.end(), MakeKey(static_cast<Uint32>(X), static_cast<Uint32>(Y))) != Occupied.end();
+        }};
+
+        const Uint32 SubsectionSizeVerts{SubsectionSizeQuads + 1};
+        const FVector Color{1.0f, 0.65f, 0.15f};
+
+        for (const auto& Component : Actor.GetComponents()) {
+            const auto* LandscapeComponent{CoreUObject::Cast<Engine::ULandscapeComponent>(Component.get())};
+
+            if (LandscapeComponent == nullptr || !LandscapeComponent->ShouldCreateRenderState() || (SelectedLandscapeComponent != nullptr && LandscapeComponent != SelectedLandscapeComponent)) {
+                continue;
+            }
+
+            const Core::TArray<FVector>& Positions{LandscapeComponent->GetMeshData().GetPositions()};
+
+            if (Positions.size() != static_cast<std::size_t>(NumSubsections) * NumSubsections * SubsectionSizeVerts * SubsectionSizeVerts) {
+                continue;
+            }
+
+            const FMatrix ComponentToWorld{LandscapeComponent->GetWorldMatrix()};
+            const Int32 X{static_cast<Int32>(LandscapeComponent->GetSectionBaseX() / ComponentSizeQuads)};
+            const Int32 Y{static_cast<Int32>(LandscapeComponent->GetSectionBaseY() / ComponentSizeQuads)};
+
+            // 컴포넌트 안 좌표 (QuadX, QuadY)의 정점을 FLandscapeMeshBuilder의 섹션 순서 배치에서 찾아 월드 위치로 바꿉니다.
+            const auto GetWorldVertex{[&](Uint32 QuadX, Uint32 QuadY) {
+                const Uint32 SubX{std::min(QuadX / SubsectionSizeQuads, NumSubsections - 1)};
+                const Uint32 SubY{std::min(QuadY / SubsectionSizeQuads, NumSubsections - 1)};
+                const Uint32 LocalX{QuadX - SubX * SubsectionSizeQuads};
+                const Uint32 LocalY{QuadY - SubY * SubsectionSizeQuads};
+                const std::size_t Index{(static_cast<std::size_t>(SubY) * NumSubsections + SubX) * SubsectionSizeVerts * SubsectionSizeVerts + static_cast<std::size_t>(LocalY) * SubsectionSizeVerts + LocalX};
+
+                return ComponentToWorld.TransformPosition(Positions[Index]);
+            }};
+
+            // 한 변을 따라 정점을 하나씩 이어 지형 높이를 따르는 선을 만듭니다. Vertical이면 X를 고정하고 Y를 따라갑니다.
+            const auto DrawEdge{[&](bool Vertical, Uint32 Fixed) {
+                FVector Previous{Vertical ? GetWorldVertex(Fixed, 0) : GetWorldVertex(0, Fixed)};
+
+                for (Uint32 Step{1}; Step <= ComponentSizeQuads; ++Step) {
+                    const FVector Current{Vertical ? GetWorldVertex(Fixed, Step) : GetWorldVertex(Step, Fixed)};
+
+                    mDrawInterface.DrawLine(Previous, Current, Color, false, mLineThickness);
+                    Previous = Current;
+                }
+            }};
+
+            const bool Single{SelectedLandscapeComponent != nullptr};
+
+            if (Single || !HasComponent(X - 1, Y)) {
+                DrawEdge(true, 0);
+            }
+
+            if (Single || !HasComponent(X + 1, Y)) {
+                DrawEdge(true, ComponentSizeQuads);
+            }
+
+            if (Single || !HasComponent(X, Y - 1)) {
+                DrawEdge(false, 0);
+            }
+
+            if (Single || !HasComponent(X, Y + 1)) {
+                DrawEdge(false, ComponentSizeQuads);
+            }
+        }
     }
 
     /**

@@ -93,6 +93,13 @@ namespace Engine {
     }
 
     /**
+     * @brief 월드의 내비메시를 뷰포트에 겹쳐 그릴지 설정합니다.
+     */
+    void Engine::FGameViewportClient::SetNavMeshView(bool Enabled, float LineThickness) {
+        mNavMeshLineThickness = Enabled ? LineThickness : 0.0f;
+    }
+
+    /**
      * @brief 게임 뷰포트가 연결된 월드에 프레임 입력을 전달합니다.
      */
     void Engine::FGameViewportClient::ProcessInput(const Core::FInput& Input, float DeltaTime, const FVector2& Size, const FVector2& ImageOrigin, const FVector2& ImageSize) {
@@ -123,13 +130,28 @@ namespace Engine {
         }
 
         Engine::FSceneViewFamily Family{World->GetScene(), Viewport->GetRenderTarget(), View, nullptr};
-        Engine::FPrimitiveDrawInterface PhysicsBodies{};
+        Engine::FPrimitiveDrawInterface Overlay{};
         Family.mShowFlags.mDepthOfField = mShowDepthOfField;
 
         if (mPhysicsBodyLineThickness > 0.0f) {
-            Engine::PhysicsBodyDrawing::DrawWorldBodies(PhysicsBodies, *World, mPhysicsBodyLineThickness);
-            Family.mEditorElements = &PhysicsBodies;
+            Engine::PhysicsBodyDrawing::DrawWorldBodies(Overlay, *World, mPhysicsBodyLineThickness);
+            Family.mEditorElements = &Overlay;
             Family.mViewMode = Engine::EViewMode::PhysicsBodies;
+        }
+
+        if (mNavMeshLineThickness > 0.0f && World->GetNavMesh().IsValid()) {
+            // 실행 중에 타일이 바뀌면 번호가 달라지므로, 바뀐 프레임에만 형상을 다시 만듭니다.
+            if (!(mNavMeshWorld == mWorld) || mNavMeshRevision != World->GetNavMesh().GetRevision()) {
+                mNavMeshGeometry = World->GetNavMesh().GetDebugGeometry();
+                mNavMeshWorld = mWorld;
+                mNavMeshRevision = World->GetNavMesh().GetRevision();
+            }
+
+            mNavMeshGeometry.Draw(Overlay, mNavMeshLineThickness);
+            Family.mEditorElements = &Overlay;
+            // 에디터 요소를 연결하면 렌더러가 조명과 안개 아이콘도 함께 그립니다. 시연에서는 내비메시 오버레이만 보이게 끕니다.
+            Family.mShowFlags.mLightIcons = false;
+            Family.mShowFlags.mFogIcons = false;
         }
 
         Renderer->BeginRenderingViewFamily(Family);

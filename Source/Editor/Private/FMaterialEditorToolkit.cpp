@@ -307,8 +307,9 @@ void FMaterialEditorToolkit::DrawDetails() {
 
     const RenderCore::UShader* Shader{mEditingMaterial->GetShader().Get()};
 
-    if (ImGui::BeginCombo("Builtin Shader", Shader != nullptr ? Shader->GetName().c_str() : "Missing")) {
-        for (RenderCore::UShader* Builtin : {RenderCore::UShader::GetDefault(), RenderCore::UShader::GetUnlit(), RenderCore::UShader::GetSplatBasic(), RenderCore::UShader::GetSplatExtended()}) {
+    // TODO: SplatExtended는 미완성이라 목록에서 뺐다. 눈 처리와 젖음 처리를 구현한 뒤 GetSplatExtended()를 다시 추가한다.
+    if (ImGui::BeginCombo("Builtin Shader",Shader != nullptr ? Shader->GetName().c_str() : "Missing")) {
+        for (RenderCore::UShader* Builtin : {RenderCore::UShader::GetDefault(), RenderCore::UShader::GetUnlit(), RenderCore::UShader::GetSplatBasic()}) {
             if (ImGui::Selectable(Builtin->GetName().c_str(), Shader == Builtin)) {
                 SetMaterialShader(Builtin->GetSourcePath());
             }
