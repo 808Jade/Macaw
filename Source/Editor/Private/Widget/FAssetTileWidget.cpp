@@ -33,6 +33,7 @@ namespace {
         {Asset::EAssetType::SkeletalMesh, {"Skeletal Mesh", "스켈레탈 메시", MacawContentSkeletalMeshIconResource, EEditorIcon::Skeleton, IM_COL32(137, 164, 251, 255)}},
         {Asset::EAssetType::Skeleton, {"Skeleton", "스켈레톤", MacawContentSkeletonIconResource, EEditorIcon::Skeleton, IM_COL32(231, 190, 105, 255)}},
         {Asset::EAssetType::PhysicsAsset, {"Physics Asset", "물리 에셋", 0, EEditorIcon::Collision, IM_COL32(112, 180, 245, 255)}},
+        {Asset::EAssetType::HeightField, {"Height Field", "하이트필드", 0, EEditorIcon::Collision, IM_COL32(138, 196, 114, 255)}},
         {Asset::EAssetType::Material, {"Material", "머티리얼", MacawContentMaterialIconResource, EEditorIcon::Material, IM_COL32(117, 207, 158, 255)}},
         {Asset::EAssetType::Texture, {"Texture", "텍스처", MacawContentTextureIconResource, EEditorIcon::Sprite, IM_COL32(213, 150, 236, 255)}},
         {Asset::EAssetType::Scene, {"Scene", "씬", MacawContentSceneIconResource, EEditorIcon::World, IM_COL32(123, 178, 156, 255)}},

@@ -43,6 +43,7 @@ namespace Asset {
     class ULevelSequence;
     class UAnimSequence;
     class UBlendSpace;
+    class UHeightFieldAsset;
     class UAnimGraph;
 
     /**
@@ -234,6 +235,23 @@ namespace Asset {
          * @return 관리자가 소유하는 물리 에셋이며 실패하면 nullptr입니다.
          */
         PhysicsRuntime::UPhysicsAsset* LoadPhysicsAsset(const std::filesystem::path& Path, Core::FString& Error);
+
+        /**
+         * @brief 사전 쿠킹된 지형 하이트필드 에셋을 캐시에서 찾거나 파일에서 읽어 캐시에 보관합니다.
+         * @param Path Content 기준 상대 경로 또는 절대 경로입니다.
+         * @param Error 실패 원인을 기록할 출력 문자열입니다.
+         * @return 관리자가 소유하는 하이트필드 에셋이며 실패하면 nullptr입니다.
+         */
+        Asset::UHeightFieldAsset* LoadHeightField(const std::filesystem::path& Path, Core::FString& Error);
+
+        /**
+         * @brief 사전 쿠킹된 지형 하이트필드 에셋을 바이너리 파일로 저장하고 캐시를 갱신합니다.
+         * @param Path Content 기준 상대 경로 또는 절대 경로입니다.
+         * @param HeightField 저장할 하이트필드 에셋입니다.
+         * @param Error 실패 원인을 기록할 출력 문자열입니다.
+         * @return 저장에 성공하면 true입니다.
+         */
+        bool SaveHeightField(const std::filesystem::path& Path, const Asset::UHeightFieldAsset& HeightField, Core::FString& Error);
 
         /**
          * @brief 애니메이션 시퀀스 에셋을 캐시에서 조회하거나 파일에서 로드하여 보관합니다.
@@ -584,6 +602,11 @@ namespace Asset {
          * @brief 경로별로 로드한 물리 에셋의 소유 캐시입니다.
          */
         Core::TMap<Core::FString, std::unique_ptr<PhysicsRuntime::UPhysicsAsset>> mPhysicsAssets{};
+
+        /**
+         * @brief 경로별로 로드한 사전 쿠킹 지형 하이트필드 에셋의 소유 캐시입니다.
+         */
+        Core::TMap<Core::FString, std::unique_ptr<Asset::UHeightFieldAsset>> mHeightFields{};
 
         /**
          * @brief 프로젝트 상대 경로별로 소유하는 애니메이션 시퀀스 캐시입니다.
