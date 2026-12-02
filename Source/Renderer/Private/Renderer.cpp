@@ -2087,6 +2087,9 @@ namespace Renderer {
         Constants.mTileLengths = Splat.mTileLengths;
         Constants.mTerrainSize = {Splat.mTerrainSize.x, Splat.mTerrainSize.y, 0.0f, 0.0f};
         Constants.mParameters = {static_cast<float>(Splat.mTilingSpace), static_cast<float>(Splat.mDebugMode), 0.0f, 0.0f};
+        Constants.mVariationStrength = Splat.mVariationStrength;
+        const float RotationRadians{Splat.mVariationRotation * 0.01745329252f};
+        Constants.mVariationParameters = {Splat.mVariationCellSize, std::cos(RotationRadians), std::sin(RotationRadians), 0.0f};
 
         mSplatBuffer.Update(mContext.Get(), Constants);
         mSplatBuffer.Bind(mContext.Get(), RenderCore::EShaderStage::Pixel, 6);

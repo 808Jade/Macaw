@@ -66,7 +66,8 @@ namespace Engine {
           mTileLength0{4_m},
           mTileLength1{4_m},
           mTileLength2{4_m},
-          mTileLength3{4_m} {
+          mTileLength3{4_m},
+          mVariationCellSize{8_m} {
     }
 
     /**
@@ -1029,6 +1030,135 @@ namespace Engine {
     }
 
     /**
+     * @brief 레이어의 타일링 변형 세기를 반환합니다.
+     */
+    float Engine::ALandscape::GetTilingVariation(Index_t Layer) const {
+        const Core::TStaticArray<float, 4> Strengths{mTilingVariation0, mTilingVariation1, mTilingVariation2, mTilingVariation3};
+
+        return Layer < Strengths.size() ? Strengths[Layer] : 0.0f;
+    }
+
+    /**
+     * @brief 레이어의 타일링 변형 세기를 바꿉니다.
+     */
+    bool Engine::ALandscape::SetTilingVariation(Index_t Layer, float Strength) {
+        if (Layer >= 4 || !std::isfinite(Strength) || Strength < 0.0f || Strength > 1.0f) {
+            return false;
+        }
+
+        float& Target{Layer == 0 ? mTilingVariation0 : Layer == 1 ? mTilingVariation1 : Layer == 2 ? mTilingVariation2 : mTilingVariation3};
+
+        if (Target != Strength) {
+            Target = Strength;
+            MarkComponentsRenderStateDirty();
+        }
+
+        return true;
+    }
+
+    /**
+     * @brief 타일링 변형 노이즈 한 칸의 길이를 반환합니다.
+     */
+    Core::FLength Engine::ALandscape::GetVariationCellSize() const {
+        return mVariationCellSize;
+    }
+
+    /**
+     * @brief 타일링 변형 노이즈 한 칸의 길이를 바꿉니다.
+     */
+    bool Engine::ALandscape::SetVariationCellSize(Core::FLength Length) {
+        if (!Length.IsFinite() || Length <= 0_m) {
+            return false;
+        }
+
+        if (mVariationCellSize != Length) {
+            mVariationCellSize = Length;
+            MarkComponentsRenderStateDirty();
+        }
+
+        return true;
+    }
+
+    /**
+     * @brief 타일링 변형의 두 번째 샘플 UV 회전 각도(도)를 반환합니다.
+     */
+    float Engine::ALandscape::GetVariationRotation() const {
+        return mVariationRotation;
+    }
+
+    /**
+     * @brief 타일링 변형의 두 번째 샘플 UV 회전 각도(도)를 바꿉니다.
+     */
+    bool Engine::ALandscape::SetVariationRotation(float Degrees) {
+        if (!std::isfinite(Degrees) || Degrees < 0.0f || Degrees > 360.0f) {
+            return false;
+        }
+
+        if (mVariationRotation != Degrees) {
+            mVariationRotation = Degrees;
+            MarkComponentsRenderStateDirty();
+        }
+
+        return true;
+    }
+
+    /**
+     * @brief 레이어 0 타일링 변형 세기를 반환합니다.
+     */
+    float Engine::ALandscape::GetTilingVariation0() const {
+        return mTilingVariation0;
+    }
+
+    /**
+     * @brief 레이어 0 타일링 변형 세기를 바꿉니다.
+     */
+    bool Engine::ALandscape::SetTilingVariation0(float Strength) {
+        return SetTilingVariation(0, Strength);
+    }
+
+    /**
+     * @brief 레이어 1 타일링 변형 세기를 반환합니다.
+     */
+    float Engine::ALandscape::GetTilingVariation1() const {
+        return mTilingVariation1;
+    }
+
+    /**
+     * @brief 레이어 1 타일링 변형 세기를 바꿉니다.
+     */
+    bool Engine::ALandscape::SetTilingVariation1(float Strength) {
+        return SetTilingVariation(1, Strength);
+    }
+
+    /**
+     * @brief 레이어 2 타일링 변형 세기를 반환합니다.
+     */
+    float Engine::ALandscape::GetTilingVariation2() const {
+        return mTilingVariation2;
+    }
+
+    /**
+     * @brief 레이어 2 타일링 변형 세기를 바꿉니다.
+     */
+    bool Engine::ALandscape::SetTilingVariation2(float Strength) {
+        return SetTilingVariation(2, Strength);
+    }
+
+    /**
+     * @brief 레이어 3 타일링 변형 세기를 반환합니다.
+     */
+    float Engine::ALandscape::GetTilingVariation3() const {
+        return mTilingVariation3;
+    }
+
+    /**
+     * @brief 레이어 3 타일링 변형 세기를 바꿉니다.
+     */
+    bool Engine::ALandscape::SetTilingVariation3(float Strength) {
+        return SetTilingVariation(3, Strength);
+    }
+
+    /**
      * @brief 레이어 타일링 UV를 구하는 좌표 공간을 반환합니다.
      */
     Engine::ESplatTilingSpace Engine::ALandscape::GetTilingSpace() const {
@@ -1114,6 +1244,9 @@ namespace Engine {
             Data.mTerrainSize = {Spacing * static_cast<float>(std::max<Uint32>(Heightmap->GetWidth(), 2) - 1), Spacing * static_cast<float>(std::max<Uint32>(Heightmap->GetHeight(), 2) - 1)};
         }
 
+        Data.mVariationStrength = {mTilingVariation0, mTilingVariation1, mTilingVariation2, mTilingVariation3};
+        Data.mVariationCellSize = mVariationCellSize.GetBase();
+        Data.mVariationRotation = mVariationRotation;
         Data.mTilingSpace = mTilingSpace;
         Data.mDebugMode = mSplatDebugMode;
 

@@ -506,6 +506,83 @@ namespace Engine {
         bool SetTileLength3(Core::FLength Length);
 
         /**
+         * @brief 레이어의 타일링 변형 세기(0~1)를 반환합니다. 0이면 변형을 쓰지 않습니다.
+         * @param Layer 레이어 번호 0~3입니다.
+         */
+        float GetTilingVariation(Index_t Layer) const;
+
+        /**
+         * @brief 레이어의 타일링 변형 세기를 바꿉니다.
+         * @param Layer 레이어 번호 0~3입니다.
+         * @param Strength 0~1 사이의 유한한 값입니다.
+         * @return 값이 유효해 반영하면 true입니다.
+         */
+        bool SetTilingVariation(Index_t Layer, float Strength);
+
+        /**
+         * @brief 타일링 변형 노이즈 한 칸의 길이를 반환합니다.
+         */
+        Core::FLength GetVariationCellSize() const;
+
+        /**
+         * @brief 타일링 변형 노이즈 한 칸의 길이를 바꿉니다.
+         * @return 0보다 큰 유한한 길이이면 true입니다.
+         */
+        bool SetVariationCellSize(Core::FLength Length);
+
+        /**
+         * @brief 타일링 변형의 두 번째 샘플 UV 회전 각도(도)를 반환합니다.
+         */
+        float GetVariationRotation() const;
+
+        /**
+         * @brief 타일링 변형의 두 번째 샘플 UV 회전 각도를 바꿉니다. 0이면 회전하지 않습니다.
+         * @param Degrees 0~360 사이의 유한한 각도입니다.
+         * @return 값이 유효해 반영하면 true입니다.
+         */
+        bool SetVariationRotation(float Degrees);
+
+        /**
+         * @brief 레이어 0 타일링 변형 세기를 반환합니다.
+         */
+        float GetTilingVariation0() const;
+
+        /**
+         * @brief 레이어 0 타일링 변형 세기를 바꿉니다.
+         */
+        bool SetTilingVariation0(float Strength);
+
+        /**
+         * @brief 레이어 1 타일링 변형 세기를 반환합니다.
+         */
+        float GetTilingVariation1() const;
+
+        /**
+         * @brief 레이어 1 타일링 변형 세기를 바꿉니다.
+         */
+        bool SetTilingVariation1(float Strength);
+
+        /**
+         * @brief 레이어 2 타일링 변형 세기를 반환합니다.
+         */
+        float GetTilingVariation2() const;
+
+        /**
+         * @brief 레이어 2 타일링 변형 세기를 바꿉니다.
+         */
+        bool SetTilingVariation2(float Strength);
+
+        /**
+         * @brief 레이어 3 타일링 변형 세기를 반환합니다.
+         */
+        float GetTilingVariation3() const;
+
+        /**
+         * @brief 레이어 3 타일링 변형 세기를 바꿉니다.
+         */
+        bool SetTilingVariation3(float Strength);
+
+        /**
          * @brief 레이어 타일링 UV를 구하는 좌표 공간을 반환합니다.
          */
         Engine::ESplatTilingSpace GetTilingSpace() const;
@@ -791,6 +868,42 @@ namespace Engine {
          */
         UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer3TileLength", Getter = GetTileLength3, Setter = SetTileLength3)
         Core::FLength mTileLength3{};
+
+        /**
+         * @brief 레이어 0의 타일링 변형 세기(0~1)입니다. 0이면 꺼집니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer0Variation", Getter = GetTilingVariation0, Setter = SetTilingVariation0)
+        float mTilingVariation0{0.0f};
+
+        /**
+         * @brief 레이어 1의 타일링 변형 세기(0~1)입니다. 0이면 꺼집니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer1Variation", Getter = GetTilingVariation1, Setter = SetTilingVariation1)
+        float mTilingVariation1{0.0f};
+
+        /**
+         * @brief 레이어 2의 타일링 변형 세기(0~1)입니다. 0이면 꺼집니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer2Variation", Getter = GetTilingVariation2, Setter = SetTilingVariation2)
+        float mTilingVariation2{0.0f};
+
+        /**
+         * @brief 레이어 3의 타일링 변형 세기(0~1)입니다. 0이면 꺼집니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "Layer3Variation", Getter = GetTilingVariation3, Setter = SetTilingVariation3)
+        float mTilingVariation3{0.0f};
+
+        /**
+         * @brief 타일링 변형 노이즈 한 칸의 길이입니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "VariationCellSize", Getter = GetVariationCellSize, Setter = SetVariationCellSize)
+        Core::FLength mVariationCellSize{};
+
+        /**
+         * @brief 타일링 변형의 두 번째 샘플 UV 회전 각도(도, 0~360)입니다. 0이면 회전하지 않습니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Splat", Name = "VariationRotation", Getter = GetVariationRotation, Setter = SetVariationRotation)
+        float mVariationRotation{0.0f};
 
         /**
          * @brief 레이어 타일링 UV를 구하는 좌표 공간입니다.
