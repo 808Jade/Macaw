@@ -436,6 +436,16 @@ namespace Engine {
         Engine::FWorldHit RaycastLandscape(const FRay& Ray, Core::FLength MaxDistance, const Engine::AActor* Ignored = nullptr) const;
 
         /**
+         * @brief 광선과 처음 만나는 물리 충돌 형상의 위치와 표면 법선을 반환합니다.
+         * @param[in] Ray 검사할 광선이며 방향은 정규화되어 있어야 합니다.
+         * @param[in] MaxDistance 광선이 닿는 최대 거리입니다.
+         * @param[in] Ignored 건너뛸 액터이며 nullptr이면 모두 검사합니다.
+         * @return 찾은 결과이며, 맞은 것이 없으면 액터 핸들이 유효하지 않습니다.
+         * @details RaycastLandscape와 달리 맞은 물체의 종류를 가리지 않습니다. 충돌이 없는 메시는 물리 장면에 없으므로 맞지 않습니다.
+         */
+        Engine::FWorldHit RaycastCollision(const FRay& Ray, Core::FLength MaxDistance, const Engine::AActor* Ignored = nullptr) const;
+
+        /**
          * @brief 이름으로 살아 있는 액터를 찾습니다.
          * @param[in] Name 아웃라이너에 보이는 액터 이름입니다.
          * @return 찾은 액터의 비소유 주소이며, 없으면 nullptr입니다.

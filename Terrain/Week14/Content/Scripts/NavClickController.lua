@@ -279,7 +279,8 @@ local function UpdateClickDestination()
 
     local Origin, Direction = Input.GetMouseClickRay()
     if Origin then
-        local Hit = World.RaycastLandscape(Origin, Direction, Settings.ClickRange, Actor)
+        -- 지형뿐 아니라 바닥, 경사로, 2층처럼 충돌이 있는 모든 물체를 클릭할 수 있습니다.
+        local Hit = World.RaycastCollision(Origin, Direction, Settings.ClickRange, Actor)
         if Hit.IsHit then
             SetDestination(Hit.Position)
         end

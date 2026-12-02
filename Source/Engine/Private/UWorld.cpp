@@ -689,6 +689,32 @@ namespace Engine {
     }
 
     /**
+     * @brief 광선과 처음 만나는 물리 충돌 형상을 찾아 값으로 반환합니다.
+     */
+    Engine::FWorldHit Engine::UWorld::RaycastCollision(const FRay& Ray, Core::FLength MaxDistance, const Engine::AActor* Ignored) const {
+        if (mPhysicsScene == nullptr) {
+            return {};
+        }
+
+        const PhysicsRuntime::FIgnoreBodyPredicate ShouldIgnore{[Ignored](const PhysicsRuntime::FBodyInstance& Body) {
+            const Engine::UPrimitiveComponent* Component{Body.GetOwnerComponent()};
+            return Ignored != nullptr && Component != nullptr && Component->GetOwner() == Ignored;
+        }};
+        PhysicsRuntime::FBodySweepHit Hit{};
+        if (!mPhysicsScene->Raycast(Ray, MaxDistance, Hit, ShouldIgnore)) {
+            return {};
+        }
+
+        Engine::UPrimitiveComponent* Component{Hit.mBody != nullptr ? Hit.mBody->GetOwnerComponent() : nullptr};
+        Engine::AActor* Actor{Component != nullptr ? Component->GetOwner() : nullptr};
+        if (Actor == nullptr || Actor->IsPendingDestroy()) {
+            return {};
+        }
+
+        return {CoreUObject::MakeObjectRef(Actor), CoreUObject::MakeObjectRef<Engine::UPrimitiveComponent>(Component), Hit.mImpactPoint, Hit.mDistance, Hit.mImpactNormal};
+    }
+
+    /**
      * @brief 이름으로 살아 있는 액터를 찾습니다.
      */
     Engine::AActor* Engine::UWorld::FindActor(const Core::FString& Name) const {
