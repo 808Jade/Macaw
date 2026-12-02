@@ -43,6 +43,8 @@
 #include "Engine/Navigation/FNavGeometryCollector.h"
 #include "Engine/Navigation/FNavMeshBuildSettings.h"
 #include "Engine/Navigation/FNavMeshBuilder.h"
+
+#include <chrono>
 #include "Engine/EPrimitiveType.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/NewObject.h"
@@ -911,6 +913,7 @@ namespace Engine {
         CreatePhysicsScene();
 
         // ARecastNavMesh에 구워진 내비메시가 이미 복원되어 있으면 재빌드하지 않고 바로 사용합니다.
+        const auto NavStart{std::chrono::steady_clock::now()};
         if (const Engine::ARecastNavMesh* Recast{GetRecastNavMesh()}; Recast != nullptr && Recast->GetNavMesh().IsValid()) {
             MACAW_LOG(LogWorld, Log, "Restored baked navigation mesh from '{}' with {} polygons (no rebuild).", Recast->GetName(), Recast->GetNavMesh().GetPolygonCount());
         } else {
@@ -937,6 +940,7 @@ namespace Engine {
                 }
             }
         }
+        mLastNavMeshBeginPlayMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - NavStart).count();
 
         // 액터의 BeginPlay에서 게임 모드를 조회할 수 있도록 먼저 연결하거나 기본 게임 모드를 만듭니다.
         mAuthGameMode = {};

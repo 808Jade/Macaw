@@ -152,10 +152,10 @@ namespace Editor {
         Lines.push_back({std::format("Level Transition #{} -> {}", Last.mSequence, Last.mScenePath), Cyan});
         Lines.push_back({std::format("Total: {:.2f} ms  (Load {:.2f} | Attach {:.2f} | BeginPlay {:.2f})", Last.mTotalMs, Last.mLoadMs, Last.mAttachMs, Last.mBeginPlayMs), White});
         Lines.push_back({std::format("  PhysX HeightField: {:.2f} ms  [{}]", Last.mHeightFieldMs, FormatHeightFieldTag(Last)), Last.mHeightFieldRuntimeCookCount > 0 ? Amber : (Last.mHeightFieldCookedCount > 0 ? Green : Muted)});
-        Lines.push_back({std::format("  NavMesh (BeginPlay): {:.2f} ms  [{}]", Last.mBeginPlayMs, FormatNavTag(Last)), (Last.mNavMeshPolygons > 0 && !Last.mNavMeshBaked) ? Amber : (Last.mNavMeshPolygons > 0 ? Green : Muted)});
+        Lines.push_back({std::format("  NavMesh:           {:.2f} ms  [{}]", Last.mNavMeshMs, FormatNavTag(Last)), (Last.mNavMeshPolygons > 0 && !Last.mNavMeshBaked) ? Amber : (Last.mNavMeshPolygons > 0 ? Green : Muted)});
 
         if (Prev.mValid) {
-            Lines.push_back({std::format("Prev #{} ({}): Total {:.2f} ms | PhysX HF {:.2f} ms [{}]", Prev.mSequence, Prev.mScenePath, Prev.mTotalMs, Prev.mHeightFieldMs, FormatHeightFieldTag(Prev)), Muted});
+            Lines.push_back({std::format("Prev #{} ({}): Total {:.2f} ms | HF {:.2f} ms [{}] | Nav {:.2f} ms [{}]", Prev.mSequence, Prev.mScenePath, Prev.mTotalMs, Prev.mHeightFieldMs, FormatHeightFieldTag(Prev), Prev.mNavMeshMs, Prev.mNavMeshPolygons > 0 ? (Prev.mNavMeshBaked ? "Baked" : "Rebuild") : "None"), Muted});
         }
 
         const float LineHeight{ImGui::GetTextLineHeightWithSpacing()};

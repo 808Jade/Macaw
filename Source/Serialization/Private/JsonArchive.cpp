@@ -342,7 +342,7 @@ namespace Serialization {
     void Serialization::FJsonArchive::Serialize(std::string_view Name, Core::FString& Value) {
         rapidjson::Value* Field{Find(Name, !IsLoading())};
 
-        if (Field == nullptr || (IsLoading() && (!Field->IsString() || Field->GetStringLength() > 4096))) {
+        if (Field == nullptr || (IsLoading() && (!Field->IsString() || Field->GetStringLength() > 16 * 1024 * 1024))) {
             SetError("Expected string: " + Core::FString{Name});
         } else if (IsLoading()) {
             Value.assign(Field->GetString(), Field->GetStringLength());
