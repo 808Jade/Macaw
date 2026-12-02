@@ -191,20 +191,42 @@ namespace Renderer {
         }
 
         // 언리얼 랜드스케이프 LOD 보기와 같이 컴포넌트 전체를 고른 LOD의 색으로 조명 없이 칠합니다. 그림자 깊이 패스는 머티리얼을 쓰지 않으므로 그대로 둡니다.
-        if (!mRenderer->mLandscapeLODView || GetType() != Renderer::EMeshPass::OpaqueMeshPass) {
-            return;
+        Asset::UMaterial* LODMaterial{};
+
+        if (mRenderer->mLandscapeLODView && GetType() == Renderer::EMeshPass::OpaqueMeshPass) {
+            LODMaterial = mRenderer->GetLandscapeLODMaterial(Found->second.mLOD, Landscape.mForcedLOD >= 0);
+
+            if (LODMaterial != nullptr && !LODMaterial->CreateResources(mDevice, mContext)) {
+                LODMaterial = nullptr;
+            }
         }
 
-        Asset::UMaterial* Material{mRenderer->GetLandscapeLODMaterial(Found->second.mLOD, Landscape.mForcedLOD >= 0)};
-        Renderer::FMaterialPipeline* Pipeline{Material != nullptr && Material->CreateResources(mDevice, mContext) ? mRenderer->GetMaterialPipeline(*Material, Family.mViewMode, false, false) : nullptr};
+        // 모핑 자원이 있으면 정점을 다음 LOD 위치로 옮기는 셰이더 변형으로 바꿉니다. 그림자 깊이도 같은 모양이 되도록 깊이 셰이더도 바꿉니다.
+        const bool Morph{Primitive.mLandscapeMorphVertices.IsCreated() && Primitive.mLandscapeMorphConstants.IsCreated()};
+        const bool ReceiveShadows{LODMaterial == nullptr && Family.mShowFlags.mShadows && Primitive.mProxy.mReceiveShadow};
 
-        if (Pipeline == nullptr) {
+        if (!Morph && LODMaterial == nullptr) {
             return;
         }
 
         for (Renderer::FMeshDrawCommand& Command : Commands) {
+            Asset::UMaterial* Material{LODMaterial != nullptr ? LODMaterial : Command.mMaterial};
+            Renderer::FMaterialPipeline* Pipeline{};
+
+            if (GetType() == Renderer::EMeshPass::ShadowDepth) {
+                Pipeline = mRenderer->GetDepthPipeline(false, false, true);
+            } else if (Material != nullptr) {
+                Pipeline = mRenderer->GetMaterialPipeline(*Material, Family.mViewMode, false, ReceiveShadows, false, false, Morph);
+            }
+
+            // 셰이더 변형을 만들지 못하면 원래 파이프라인으로 모핑 없이 그립니다.
+            if (Pipeline == nullptr) {
+                continue;
+            }
+
             Command.mMaterial = Material;
             Command.mPipeline = Pipeline;
+            Command.mLandscapeMorph = Morph;
         }
     }
 

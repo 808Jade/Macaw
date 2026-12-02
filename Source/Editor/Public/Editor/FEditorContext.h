@@ -254,6 +254,13 @@ namespace Editor {
         Engine::FWorldHandle GetWorldHandle() const;
 
         /**
+         * @brief 연결된 엔진의 비소유 주소를 반환합니다.
+         */
+        Engine::UEngine* GetEngine() const {
+            return mEngine;
+        }
+
+        /**
          * @brief 핸들을 검증하여 편집 월드를 조회합니다.
          * @return 편집 월드의 비소유 주소이며 만료되면 nullptr입니다.
          */
@@ -371,7 +378,8 @@ namespace Editor {
 
         /**
          * @brief 선택 컴포넌트 또는 선택 액터들의 루트 변환 대상을 수집합니다.
-         * @return 대상 객체들의 세대 핸들을 담은 배열입니다.
+         * @details LandscapeComponent가 선택되면 이동할 수 없도록 대상을 비웁니다.
+         * @return 대상 객체들의 세대 핸들을 담은 배열이며, LandscapeComponent 선택 시 비어 있습니다.
          */
         Core::TArray<CoreUObject::TObjectRef<Engine::USceneComponent>> GetTransformTargets() const;
 
@@ -933,6 +941,11 @@ namespace Editor {
          * @details 먼저 선택한 액터가 출발, 나중에 선택한 액터가 도착입니다.
          */
         void FindNavPath();
+
+        /**
+         * @brief 현재 월드의 모든 지형을 PhysX 하이트필드 바이너리 에셋으로 오프라인 쿠킹해 저장하고 연결합니다.
+         */
+        void CookLandscapeHeightFields();
 
         /**
          * @brief PIE 세션이 편집 잠금과 원본·복제 조회 상태를 관리하도록 접근을 허용합니다.

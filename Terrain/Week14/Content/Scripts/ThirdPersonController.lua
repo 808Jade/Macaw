@@ -312,6 +312,7 @@ function BeginPlay()
         State.mClickLabel = assert(State.mClickMarker:GetComponentByClass("UBillboardTextComponent"), "The click target needs a text label.")
         Input.SetMouseCursorVisible(true)
     end
+    World.RestartPlayer(Actor)
     State.mSpawn = Actor:GetActorTransform()
     assert(Actor:EnableCapsuleController(), "The third person character needs a capsule controller.")
 

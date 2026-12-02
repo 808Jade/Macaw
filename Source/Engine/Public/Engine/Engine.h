@@ -222,6 +222,39 @@ namespace Engine {
         bool IsDispatching() const;
 
         /**
+         * @brief 레벨 전환 직후 단계별 소요 시간과 하이트필드·내비메시 복원 방식을 기록합니다.
+         */
+        struct FLevelTransitionMetrics {
+            bool mValid{};
+            Uint64 mSequence{};
+            Core::FString mScenePath{};
+            double mTotalMs{};
+            double mLoadMs{};
+            double mAttachMs{};
+            double mBeginPlayMs{};
+            double mHeightFieldMs{};
+            Uint32 mHeightFieldCookedCount{};
+            Uint32 mHeightFieldRuntimeCookCount{};
+            double mNavMeshMs{};
+            Uint32 mNavMeshPolygons{};
+            bool mNavMeshBaked{};
+        };
+
+        /**
+         * @brief 가장 최근에 완료된 레벨 전환의 소요 시간 통계를 반환합니다.
+         */
+        const FLevelTransitionMetrics& GetLastTransitionMetrics() const {
+            return mLastTransitionMetrics;
+        }
+
+        /**
+         * @brief 직전 레벨 전환의 소요 시간 통계를 반환합니다(전/후 비교 표시용).
+         */
+        const FLevelTransitionMetrics& GetPreviousTransitionMetrics() const {
+            return mPreviousTransitionMetrics;
+        }
+
+        /**
          * @brief 현재 월드에서 사용할 프로젝트와 에셋 관리자를 연결합니다.
          * @param[in] Project 엔진에 연결할 프로젝트의 비소유 주소입니다.
          */
@@ -303,6 +336,12 @@ namespace Engine {
          * @brief 안전한 갱신 경계에서 처리할 엔진 종료 요청입니다.
          */
         bool mShutdownRequested{};
+
+        /**
+         * @brief 최근 두 번의 레벨 전환 소요 시간 통계입니다.
+         */
+        FLevelTransitionMetrics mLastTransitionMetrics{};
+        FLevelTransitionMetrics mPreviousTransitionMetrics{};
     };
 
 }

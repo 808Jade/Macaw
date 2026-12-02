@@ -165,6 +165,12 @@ namespace Renderer {
          */
         Core::FRevision GetCasterRevision() const;
 
+        /**
+         * @brief 이 장면의 FreezeLOD 지형 컴포넌트별 고정 실수 LOD 표를 반환합니다.
+         * @details 장면 수명과 함께 정리되므로 레벨 전환 시 이전 월드의 GUID가 남지 않으며, 소수부도 함께 고정합니다.
+         */
+        Core::TMap<Core::FGuid, float, Core::FGuidHash>& GetFrozenLandscapeLODs() const;
+
     private:
 
         /**
@@ -186,6 +192,14 @@ namespace Renderer {
          * @param Primitive 갱신할 프리미티브입니다.
          */
         void UploadCloth(Renderer::FScenePrimitive& Primitive);
+
+        /**
+         * @brief LandscapeComponent 메시의 정점마다 LOD 모핑 대상을 만들어 GPU에 올리고 모핑 상수 버퍼를 준비합니다.
+         * @details 메시 데이터는 같은 메시 객체에서 다시 만들어질 수 있으므로 프록시를 받을 때마다 다시 만듭니다. 이동만 바뀌면 다시 만들지 않습니다.
+         *          LandscapeComponent가 아니거나 만들지 못하면 두 버퍼를 비우며, 렌더러는 모핑 없이 정수 LOD로 그립니다.
+         * @param Primitive 갱신할 프리미티브입니다.
+         */
+        void UploadLandscapeMorph(Renderer::FScenePrimitive& Primitive);
 
         /**
          * @brief 프록시가 그림자 깊이 패스에 그려지는 캐스터인지 검사합니다.
@@ -258,6 +272,11 @@ namespace Renderer {
          * @brief 그림자 캐스터 프리미티브가 추가·제거·변경될 때 새로 받는 리비전입니다.
          */
         Core::FRevision mCasterRevision{Core::FRevision::Next()};
+
+        /**
+         * @brief FreezeLOD가 켜진 이 장면의 LandscapeComponent마다 고정한 실수 LOD입니다.
+         */
+        mutable Core::TMap<Core::FGuid, float, Core::FGuidHash> mFrozenLandscapeLODs{};
     };
 
 }

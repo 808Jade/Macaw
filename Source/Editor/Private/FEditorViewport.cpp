@@ -5,7 +5,9 @@
  */
 
 #include "Editor/FEditorViewport.h"
+#include "Editor/FEditorContext.h"
 #include "Core/FilePath.h"
+#include "Engine/Engine.h"
 #include "Engine/FGameViewportClient.h"
 #include "Engine/FSceneViewport.h"
 #include "Engine/FRenderTarget.h"
@@ -15,6 +17,7 @@
 
 #include <imgui.h>
 #include <algorithm>
+#include <format>
 #include <utility>
 
 namespace Editor {
@@ -42,6 +45,7 @@ namespace Editor {
      */
     Editor::FEditorViewport::FEditorViewport(Editor::FEditorContext* Context, Core::FString Name)
 		: mName{std::move(Name)},
+		  mContext{Context},
 		  mClient{Context} {
     }
 
@@ -97,11 +101,83 @@ namespace Editor {
      * @brief 뷰포트 이미지 영역 위에 월드와 렌더링 통계를 표시합니다.
      */
     void Editor::FEditorViewport::DrawStatistics(float DeltaTime, const Engine::UWorld* World, const RenderCore::FRenderStats& Render) {
-        if (mImageSize.x < 1.0f || mImageSize.y < 1.0f || mDrawList == nullptr || !mStatistics.IsVisible()) {
+        if (mImageSize.x < 1.0f || mImageSize.y < 1.0f || mDrawList == nullptr) {
             return;
         }
 
-        mStatistics.Draw(DeltaTime, World, Render, mImageOrigin, mImageSize, mDrawList);
+        if (mStatistics.IsVisible()) {
+            mStatistics.Draw(DeltaTime, World, Render, mImageOrigin, mImageSize, mDrawList);
+        }
+
+        const Engine::UEngine* EngineInstance{mPlayClient != nullptr && mContext != nullptr ? mContext->GetEngine() : nullptr};
+        if (EngineInstance == nullptr) {
+            return;
+        }
+
+        const Engine::UEngine::FLevelTransitionMetrics& Last{EngineInstance->GetLastTransitionMetrics()};
+        if (!Last.mValid) {
+            return;
+        }
+
+        const Engine::UEngine::FLevelTransitionMetrics& Prev{EngineInstance->GetPreviousTransitionMetrics()};
+        const auto FormatHeightFieldTag{[](const Engine::UEngine::FLevelTransitionMetrics& M) -> Core::FString {
+            const Uint32 Total{M.mHeightFieldCookedCount + M.mHeightFieldRuntimeCookCount};
+            if (Total == 0) {
+                return "None";
+            }
+            if (M.mHeightFieldRuntimeCookCount == 0) {
+                return std::format("Cooked {}/{}", M.mHeightFieldCookedCount, Total);
+            }
+            return std::format("Runtime Cook {}/{}", M.mHeightFieldRuntimeCookCount, Total);
+        }};
+        const auto FormatNavTag{[](const Engine::UEngine::FLevelTransitionMetrics& M) -> Core::FString {
+            if (M.mNavMeshPolygons == 0) {
+                return "None";
+            }
+            return std::format("{} polys, {}", M.mNavMeshPolygons, M.mNavMeshBaked ? "Baked" : "Rebuild");
+        }};
+
+        struct FOverlayLine {
+            Core::FString mText{};
+            ImU32 mColor{};
+        };
+
+        const ImU32 White{IM_COL32(235, 240, 245, 255)};
+        const ImU32 Muted{IM_COL32(180, 190, 200, 255)};
+        const ImU32 Cyan{IM_COL32(120, 215, 255, 255)};
+        const ImU32 Green{IM_COL32(115, 235, 145, 255)};
+        const ImU32 Amber{IM_COL32(255, 185, 85, 255)};
+
+        Core::TArray<FOverlayLine> Lines{};
+        Lines.push_back({std::format("Level Transition #{} -> {}", Last.mSequence, Last.mScenePath), Cyan});
+        Lines.push_back({std::format("Total: {:.2f} ms  (Load {:.2f} | Attach {:.2f} | BeginPlay {:.2f})", Last.mTotalMs, Last.mLoadMs, Last.mAttachMs, Last.mBeginPlayMs), White});
+        Lines.push_back({std::format("  PhysX HeightField: {:.2f} ms  [{}]", Last.mHeightFieldMs, FormatHeightFieldTag(Last)), Last.mHeightFieldRuntimeCookCount > 0 ? Amber : (Last.mHeightFieldCookedCount > 0 ? Green : Muted)});
+        Lines.push_back({std::format("  NavMesh:           {:.2f} ms  [{}]", Last.mNavMeshMs, FormatNavTag(Last)), (Last.mNavMeshPolygons > 0 && !Last.mNavMeshBaked) ? Amber : (Last.mNavMeshPolygons > 0 ? Green : Muted)});
+
+        if (Prev.mValid) {
+            Lines.push_back({std::format("Prev #{} ({}): Total {:.2f} ms | HF {:.2f} ms [{}] | Nav {:.2f} ms [{}]", Prev.mSequence, Prev.mScenePath, Prev.mTotalMs, Prev.mHeightFieldMs, FormatHeightFieldTag(Prev), Prev.mNavMeshMs, Prev.mNavMeshPolygons > 0 ? (Prev.mNavMeshBaked ? "Baked" : "Rebuild") : "None"), Muted});
+        }
+
+        const float LineHeight{ImGui::GetTextLineHeightWithSpacing()};
+        float Width{};
+        for (const FOverlayLine& Line : Lines) {
+            Width = std::max(Width, ImGui::CalcTextSize(Line.mText.c_str()).x);
+        }
+
+        const ImVec2 Minimum{mImageOrigin.x + 12.0f, mImageOrigin.y + 12.0f};
+        const ImVec2 Maximum{Minimum.x + Width + 20.0f, Minimum.y + static_cast<float>(Lines.size()) * LineHeight + 16.0f};
+
+        mDrawList->PushClipRect({mImageOrigin.x, mImageOrigin.y}, {mImageOrigin.x + mImageSize.x, mImageOrigin.y + mImageSize.y}, true);
+        mDrawList->AddRectFilled(Minimum, Maximum, IM_COL32(14, 18, 24, 210), 6.0f);
+        mDrawList->AddRect(Minimum, Maximum, IM_COL32(85, 130, 175, 180), 6.0f);
+
+        ImVec2 Position{Minimum.x + 10.0f, Minimum.y + 8.0f};
+        for (const FOverlayLine& Line : Lines) {
+            mDrawList->AddText(Position, Line.mColor, Line.mText.c_str());
+            Position.y += LineHeight;
+        }
+
+        mDrawList->PopClipRect();
     }
 
     /**

@@ -23,6 +23,10 @@
 #include "Engine/Component/UBillboardComponent.h"
 #include "Engine/Component/UCameraComponent.h"
 #include "Engine/APlayerCameraManager.h"
+#include "Engine/AGameModeBase.h"
+#include "Engine/ANavMeshBoundsVolume.h"
+#include "Engine/APlayerStart.h"
+#include "Engine/ARecastNavMesh.h"
 #include "Core/Input.h"
 #include "Core/Math.h"
 #include "Engine/Component/UPrimitiveComponent.h"
@@ -42,6 +46,8 @@
 #include "Engine/Navigation/FNavMeshBuildSettings.h"
 #include "Engine/Navigation/FNavMeshBuilder.h"
 #include "Engine/Navigation/FNavTileBuilder.h"
+
+#include <chrono>
 #include "Engine/EPrimitiveType.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/NewObject.h"
@@ -81,7 +87,7 @@ namespace Engine {
         Shutdown();
     }
 
-    bool Engine::UWorld::OpenScene(const Core::FString& ScenePath) {
+    bool Engine::UWorld::OpenScene(const Core::FString& ScenePath, const Core::FString& PlayerStartTag) {
         if ((mWorldType != Engine::EWorldType::Game && mWorldType != Engine::EWorldType::PIE) || !mWorldHandle.IsValid() || !CanBeginActor() || mAssets == nullptr || ScenePath.empty() || ScenePath.find('\0') != Core::FString::npos) {
             return false;
         }
@@ -95,8 +101,48 @@ namespace Engine {
         }
 
         mPendingScenePath = ScenePath;
+        mPendingPlayerStartTag = PlayerStartTag;
 
         return true;
+    }
+
+    const Core::FString& Engine::UWorld::GetSpawnPlayerStartTag() const {
+        return mSpawnPlayerStartTag;
+    }
+
+    Engine::AGameModeBase* Engine::UWorld::GetAuthGameMode() const {
+        return CoreUObject::Cast<Engine::AGameModeBase>(ResolveActor(mAuthGameMode));
+    }
+
+    Engine::APlayerStart* Engine::UWorld::FindPlayerStart(const Core::FString& Tag) const {
+        if (const Engine::AGameModeBase* GameMode{GetAuthGameMode()}) {
+            return GameMode->FindPlayerStart(Tag);
+        }
+
+        if (mPersistentLevel == nullptr) {
+            return nullptr;
+        }
+
+        const Core::FString& EffectiveTag{!Tag.empty() ? Tag : mSpawnPlayerStartTag};
+        Engine::APlayerStart* Fallback{};
+
+        for (const auto& Actor : mPersistentLevel->GetActors()) {
+            auto* Start{CoreUObject::Cast<Engine::APlayerStart>(Actor.get())};
+
+            if (Start == nullptr || Start->IsPendingDestroy()) {
+                continue;
+            }
+
+            if (Fallback == nullptr) {
+                Fallback = Start;
+            }
+
+            if (!EffectiveTag.empty() && Start->GetPlayerStartTag() == EffectiveTag) {
+                return Start;
+            }
+        }
+
+        return Fallback;
     }
 
     /**
@@ -639,7 +685,7 @@ namespace Engine {
             return {};
         }
 
-        return {CoreUObject::MakeObjectRef(Actor), CoreUObject::MakeObjectRef<Engine::UPrimitiveComponent>(Landscape), Hit.mImpactPoint, Hit.mDistance};
+        return {CoreUObject::MakeObjectRef(Actor), CoreUObject::MakeObjectRef<Engine::UPrimitiveComponent>(Landscape), Hit.mImpactPoint, Hit.mDistance, Hit.mImpactNormal};
     }
 
     /**
@@ -650,6 +696,21 @@ namespace Engine {
             for (const auto& Actor : mPersistentLevel->GetActors()) {
                 if (!Actor->IsPendingDestroy() && Actor->GetName() == Name) {
                     return Actor.get();
+                }
+            }
+        }
+
+        return nullptr;
+    }
+
+    /**
+     * @brief 영속 레벨의 Recast 내비메시 액터를 반환합니다.
+     */
+    Engine::ARecastNavMesh* Engine::UWorld::GetRecastNavMesh() const {
+        if (mPersistentLevel != nullptr) {
+            for (const auto& Actor : mPersistentLevel->GetActors()) {
+                if (auto* Recast{CoreUObject::Cast<Engine::ARecastNavMesh>(Actor.get())}; Recast != nullptr && !Recast->IsPendingDestroy()) {
+                    return Recast;
                 }
             }
         }
@@ -677,7 +738,7 @@ namespace Engine {
         }
 
         // 에이전트 크기와 복셀 정밀도는 레벨의 내비메시 액터가 정합니다. 아직 없으면 기본값으로 굽고 그 값으로 액터를 만듭니다.
-        Engine::ARecastNavMesh* Owner{FindNavMeshActor()};
+        Engine::ARecastNavMesh* Owner{GetRecastNavMesh()};
         Engine::FNavMesh NavMesh{};
 
         if (!Engine::FNavMeshBuilder::Build(Geometry, Owner != nullptr ? Owner->GetBuildSettings() : Engine::FNavMeshBuildSettings{}, NavMesh, Error)) {
@@ -713,30 +774,11 @@ namespace Engine {
     }
 
     /**
-     * @brief 영속 레벨에서 내비메시를 보관하는 첫 액터를 찾습니다.
-     */
-    Engine::ARecastNavMesh* Engine::UWorld::FindNavMeshActor() const {
-        if (mPersistentLevel == nullptr) {
-            return nullptr;
-        }
-
-        for (const auto& Actor : mPersistentLevel->GetActors()) {
-            auto* Found{CoreUObject::Cast<Engine::ARecastNavMesh>(Actor.get())};
-
-            if (Found != nullptr && !Found->IsPendingDestroy()) {
-                return Found;
-            }
-        }
-
-        return nullptr;
-    }
-
-    /**
      * @brief 월드의 내비메시를 반환합니다.
      */
     const Engine::FNavMesh& Engine::UWorld::GetNavMesh() const {
         static const Engine::FNavMesh Empty{};
-        const Engine::ARecastNavMesh* Owner{FindNavMeshActor()};
+        const Engine::ARecastNavMesh* Owner{GetRecastNavMesh()};
 
         return Owner != nullptr ? Owner->GetNavMesh() : Empty;
     }
@@ -870,7 +912,7 @@ namespace Engine {
             return;
         }
 
-        Engine::ARecastNavMesh* Owner{FindNavMeshActor()};
+        Engine::ARecastNavMesh* Owner{GetRecastNavMesh()};
 
         // 구운 내비메시가 없으면 고칠 것이 없습니다. 나중에 빌드하면 현재 수정자를 반영해 굽습니다.
         if (Owner == nullptr || !Owner->GetNavMesh().IsValid()) {
@@ -952,6 +994,10 @@ namespace Engine {
         EndPlay();
         DestroyPhysicsScene();
 
+        // 내비메시는 ARecastNavMesh 액터가 소유하므로 아래에서 레벨을 정리할 때 함께 해제됩니다.
+        mNavMeshBuildFailed = false;
+        mNavMeshSearchLimitWarned = false;
+
         mShuttingDown = true;
 
         if (mPersistentLevel != nullptr) {
@@ -960,9 +1006,14 @@ namespace Engine {
 
         mPendingActors.clear();
         mDirtyComponents.clear();
+        mPendingScenePath.clear();
+        mPendingPlayerStartTag.clear();
+        mSpawnPlayerStartTag.clear();
         mActiveCamera = {};
         mInputTarget = {};
         mPlayerCameraManager = {};
+        mAuthGameMode = {};
+        mSpawnedDefaultGameMode = false;
         mPersistentLevel.reset();
         mScene.reset();
     }
@@ -1022,8 +1073,9 @@ namespace Engine {
         mTime = {};
         mTickCount = 0;
 
-        // 저장하거나 복제해 온 내비메시는 그대로 쓰고, 없으면 처음 물을 때 다시 시도합니다.
+        // 저장하거나 복제해 온 내비메시는 그대로 씁니다. 빌드 실패 표시와 경고만 새로 시작합니다.
         mNavMeshBuildFailed = false;
+        mNavMeshSearchLimitWarned = false;
 
         // 지금 있는 수정자의 자리가 구운 내비메시에 들어 있다고 보고, 여기서부터 달라진 것만 다시 만듭니다.
         for (FNavModifierState& State : mNavModifiers) {
@@ -1039,6 +1091,62 @@ namespace Engine {
 
         // 액터의 BeginPlay에서 강체를 다룰 수 있도록 물리 장면을 먼저 만듭니다. 실패하면 물리 없이 진행합니다.
         CreatePhysicsScene();
+
+        // ARecastNavMesh에 구워진 내비메시가 이미 복원되어 있으면 재빌드하지 않고 바로 사용합니다.
+        const auto NavStart{std::chrono::steady_clock::now()};
+        if (const Engine::ARecastNavMesh* Recast{GetRecastNavMesh()}; Recast != nullptr && Recast->GetNavMesh().IsValid()) {
+            MACAW_LOG(LogWorld, Log, "Restored baked navigation mesh from '{}' with {} polygons (no rebuild).", Recast->GetName(), Recast->GetNavMesh().GetPolygonCount());
+        } else {
+            // 구워진 데이터가 없는 맵은 ANavMeshBoundsVolume이 있을 때 폴백으로 1회 빌드합니다.
+            bool HasNavBounds{};
+
+            if (mPersistentLevel != nullptr) {
+                for (const auto& Actor : mPersistentLevel->GetActors()) {
+                    if (CoreUObject::Cast<Engine::ANavMeshBoundsVolume>(Actor.get()) != nullptr && !Actor->IsPendingDestroy()) {
+                        HasNavBounds = true;
+                        break;
+                    }
+                }
+            }
+
+            if (HasNavBounds) {
+                Core::FString NavError{};
+
+                if (BuildNavMesh(NavError)) {
+                    MACAW_LOG(LogWorld, Log, "Built the navigation mesh on BeginPlay with {} polygons (fallback).", GetNavMesh().GetPolygonCount());
+                } else {
+                    mNavMeshBuildFailed = true;
+                    MACAW_LOG(LogWorld, Warning, "Cannot build the navigation mesh on BeginPlay: {}", NavError);
+                }
+            }
+        }
+        mLastNavMeshBeginPlayMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - NavStart).count();
+
+        // 액터의 BeginPlay에서 게임 모드를 조회할 수 있도록 먼저 연결하거나 기본 게임 모드를 만듭니다.
+        mAuthGameMode = {};
+        mSpawnedDefaultGameMode = false;
+
+        if (mPersistentLevel != nullptr) {
+            for (const auto& Actor : mPersistentLevel->GetActors()) {
+                if (auto* GameMode{CoreUObject::Cast<Engine::AGameModeBase>(Actor.get())}; GameMode != nullptr && !GameMode->IsPendingDestroy()) {
+                    mAuthGameMode = CoreUObject::MakeObjectRef(GameMode);
+                    break;
+                }
+            }
+
+            if (!mAuthGameMode.IsValid()) {
+                if (auto GameMode{CoreUObject::NewObject<Engine::AGameModeBase>()}; GameMode != nullptr && GameMode->InitializeDefaultComponents()) {
+                    GameMode->SetName("GameModeBase");
+
+                    const CoreUObject::TObjectRef<Engine::AGameModeBase> Handle{CoreUObject::MakeObjectRef(GameMode)};
+
+                    if (mPersistentLevel->AddActor(std::move(GameMode))) {
+                        mAuthGameMode = Handle;
+                        mSpawnedDefaultGameMode = true;
+                    }
+                }
+            }
+        }
 
         // 액터의 BeginPlay에서 카메라 관리자를 조회할 수 있도록 먼저 만듭니다.
         if (auto CameraManager{CoreUObject::NewObject<Engine::APlayerCameraManager>()}; CameraManager != nullptr && CameraManager->InitializeDefaultComponents() && mPersistentLevel != nullptr) {
@@ -1084,6 +1192,7 @@ namespace Engine {
      */
     void Engine::UWorld::EndPlay() {
         mPendingScenePath.clear();
+        mPendingPlayerStartTag.clear();
 
         if (mDispatchDepth != 0) {
             mEndPlayRequested = true;
@@ -1109,6 +1218,11 @@ namespace Engine {
             }
         }
 
+        if (mSpawnedDefaultGameMode) {
+            DestroyActor(mAuthGameMode);
+        }
+        mAuthGameMode = {};
+        mSpawnedDefaultGameMode = false;
         DestroyActor(mPlayerCameraManager);
         mPlayerCameraManager = {};
         mLuaRuntime.reset();

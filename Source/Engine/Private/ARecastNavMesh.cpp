@@ -43,6 +43,7 @@ namespace Engine {
         mCellSize = Defaults.mCellSize;
         mCellHeight = Defaults.mCellHeight;
         mTileSize = Defaults.mTileSize;
+        mMaxSearchNodes = Defaults.mMaxSearchNodes;
     }
 
     /**
@@ -129,6 +130,7 @@ namespace Engine {
         Settings.mAgentMaxClimb = mAgentMaxClimb;
         Settings.mAgentMaxSlope = mAgentMaxSlope;
         Settings.mTileSize = mTileSize;
+        Settings.mMaxSearchNodes = mMaxSearchNodes;
 
         return Settings;
     }
@@ -269,6 +271,23 @@ namespace Engine {
         }
 
         mTileSize = TileSize;
+
+        return true;
+    }
+
+
+    /**
+     * @brief 길찾기 한 번이 방문할 수 있는 노드 수를 반환합니다.
+     */
+    Uint32 Engine::ARecastNavMesh::GetMaxSearchNodes() const {
+        return mMaxSearchNodes;
+    }
+
+    /**
+     * @brief 길찾기 한 번이 방문할 수 있는 노드 수를 설정합니다.
+     */
+    bool Engine::ARecastNavMesh::SetMaxSearchNodes(Uint32 MaxSearchNodes) {
+        mMaxSearchNodes = MaxSearchNodes;
 
         return true;
     }

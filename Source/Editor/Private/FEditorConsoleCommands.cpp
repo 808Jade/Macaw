@@ -9,9 +9,11 @@
 #include "Core/Stats.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "Engine/AActor.h"
+#include "Engine/ALandscape.h"
 #include "Editor/FEditorViewport.h"
 #include "Engine/EPrimitiveType.h"
 #include "Engine/Navigation/FNavAgentLocation.h"
+#include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
 #include "RenderCore/IRendererModule.h"
 
@@ -155,6 +157,16 @@ namespace Editor {
             } else {
                 AddLog(MakeUsage(Invocation));
             }
+        }});
+
+        mConsoleCommands.Register({"cooklandscape", {}, {}, [this](const Editor::FConsoleInvocation& Invocation) {
+            if (!Invocation.mArguments.empty()) {
+                AddLog(MakeUsage(Invocation));
+
+                return;
+            }
+
+            CookLandscapeHeightFields();
         }});
 
         mConsoleCommands.Register({"Reload Shader", {}, {}, [this](const Editor::FConsoleInvocation& Invocation) {
@@ -521,6 +533,7 @@ namespace Editor {
         mNavMeshWorld = mWorld;
         mShowNavMesh = true;
         mNavPath = {};
+        MarkSceneDirty();
 
         AddLog("navmesh:" + std::to_string(TriangleCount) + " triangles -> " + std::to_string(World->GetNavMesh().GetPolygonCount()) + " polygons in " + std::to_string(Elapsed.count()) + " ms.");
     }
@@ -598,6 +611,88 @@ namespace Editor {
             AddLog(Text.str());
         } else {
             AddLog("navpath: path query failed.");
+        }
+    }
+
+    /**
+     * @brief 현재 월드의 모든 지형을 PhysX 하이트필드 바이너리 에셋으로 오프라인 쿠킹해 저장하고 연결합니다.
+     */
+    void Editor::FEditorContext::CookLandscapeHeightFields() {
+        Engine::UWorld* World{GetWorld()};
+        Engine::ULevel* Level{World != nullptr ? World->GetPersistentLevel() : nullptr};
+
+        if (Level == nullptr) {
+            AddLog("cooklandscape: there is no world.");
+
+            return;
+        }
+
+        if (!CanModifyScene()) {
+            AddLog("cooklandscape: stop PIE before cooking landscape height fields.");
+
+            return;
+        }
+
+        Core::TArray<Engine::ALandscape*> Landscapes{};
+
+        for (const auto& Actor : Level->GetActors()) {
+            if (Actor == nullptr || Actor->IsPendingDestroy()) {
+                continue;
+            }
+
+            if (Engine::ALandscape* Landscape{CoreUObject::Cast<Engine::ALandscape>(Actor.get())}) {
+                Landscapes.push_back(Landscape);
+            }
+        }
+
+        if (Landscapes.empty()) {
+            AddLog("cooklandscape: there is no landscape in the level.");
+
+            return;
+        }
+
+        std::size_t CookedCount{};
+
+        for (Engine::ALandscape* Landscape : Landscapes) {
+            Core::FString TargetPath{Landscape->GetCookedHeightFieldPath()};
+
+            if (TargetPath.empty()) {
+                Core::FString SafeName{};
+                const Core::FString& ActorName{Landscape->GetName()};
+                SafeName.reserve(ActorName.size());
+
+                for (unsigned char Character : ActorName) {
+                    if (std::isalnum(Character) || Character == '_' || Character == '-') {
+                        SafeName.push_back(static_cast<char>(Character));
+                    } else {
+                        SafeName.push_back('_');
+                    }
+                }
+
+                if (SafeName.empty()) {
+                    SafeName = "Landscape";
+                }
+
+                TargetPath = "Heightmaps/" + SafeName + "_HeightField.masset";
+            }
+
+            const auto Start{std::chrono::steady_clock::now()};
+            Core::FString Error{};
+            std::size_t CookedBytes{};
+
+            if (!Landscape->CookHeightFieldAsset(TargetPath, Error, &CookedBytes)) {
+                AddLog("cooklandscape: " + Landscape->GetName() + " failed. " + Error);
+                continue;
+            }
+
+            const auto Elapsed{std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - Start)};
+            ++CookedCount;
+
+            AddLog("cooklandscape: " + Landscape->GetName() + " -> " + Landscape->GetCookedHeightFieldPath() + " (" + std::to_string(Landscape->GetLandscapeComponents().size()) + " components, " + std::to_string(CookedBytes) + " B in " + std::to_string(Elapsed.count()) + " ms).");
+        }
+
+        if (CookedCount > 0) {
+            MarkSceneDirty();
         }
     }
 

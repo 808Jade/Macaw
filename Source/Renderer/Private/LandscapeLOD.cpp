@@ -70,9 +70,9 @@ namespace Renderer {
     }
 
     /**
-     * @brief ForcedLOD와 체커보드 설정을 반영해 컴포넌트를 그릴 정수 LOD를 고릅니다.
+     * @brief ForcedLOD와 체커보드 설정을 반영해 컴포넌트를 그릴 실수 LOD를 고릅니다.
      */
-    Uint32 Renderer::LandscapeLOD::SelectLOD(const Engine::FLandscapeSceneProxyData& Landscape, const Engine::FSceneView& View, const FBox& Bounds, Uint32 LODCount) {
+    float Renderer::LandscapeLOD::SelectLOD(const Engine::FLandscapeSceneProxyData& Landscape, const Engine::FSceneView& View, const FBox& Bounds, Uint32 LODCount) {
         const Uint32 LastLOD{LODCount - 1};
 
         if (Landscape.mForcedLOD >= 0) {
@@ -81,20 +81,20 @@ namespace Renderer {
             const Uint32 ComponentY{Landscape.mSectionBaseY / ComponentSizeQuads};
 
             if (Landscape.mForcedLODCheckerboard && (ComponentX + ComponentY) % 2 == 0) {
-                return 0;
+                return 0.0f;
             }
 
-            return std::min(static_cast<Uint32>(Landscape.mForcedLOD), LastLOD);
+            return static_cast<float>(std::min(static_cast<Uint32>(Landscape.mForcedLOD), LastLOD));
         }
 
         const float LOD{ComputeLODFromScreenSize(Landscape, ComputeScreenSizeSquared(View, Bounds), LastLOD)};
 
         if (!std::isfinite(LOD)) {
-            return 0;
+            return 0.0f;
         }
 
-        // 언리얼도 인덱스 버퍼는 floor(LOD)로 고릅니다. 남는 소수부는 모핑에 쓰이지만 여기서는 버립니다.
-        return std::min(static_cast<Uint32>(std::max(std::floor(LOD), 0.0f)), LastLOD);
+        // 언리얼과 같이 인덱스 구간은 호출하는 쪽이 floor(LOD)로 고르고, 소수부는 모핑 비율로 씁니다.
+        return std::clamp(LOD, 0.0f, static_cast<float>(LastLOD));
     }
 
 }

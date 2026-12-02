@@ -13,6 +13,9 @@
 #include "Engine/ULevel.h"
 #include "Engine/FProject.h"
 #include "Asset/FAssetManager.h"
+#include "Asset/UStaticMesh.h"
+#include "Engine/Component/ULandscapeComponent.h"
+#include "Engine/ARecastNavMesh.h"
 #include "Engine/FSceneInterface.h"
 #include "Engine/UWorld.h"
 #include "Engine/FWorldContext.h"
@@ -25,7 +28,13 @@
 #include "Engine/AActor.h"
 #include "CoreUObject/FObjectRegistry.h"
 #include "CoreUObject/Reflection/Cast.h"
+#include "PhysicsRuntime/FPhysicsScene.h"
+#include "PhysicsRuntime/UBodySetup.h"
 
+#include <PxPhysics.h>
+#include <PxScene.h>
+
+#include <chrono>
 #include <cmath>
 #include <utility>
 
@@ -41,6 +50,50 @@ namespace Engine {
         Uint64 NextWorldGeneration{1};
 
         DEFINE_LOG_CATEGORY_STATIC(LogEngine, Log, All);
+
+        struct FWorldResourceSummary {
+            std::size_t mLandscapeComponents{};
+            std::size_t mLandscapeCookedComponents{};
+            std::size_t mLandscapeGpuBytes{};
+            Uint32 mPhysicsStaticActors{};
+            Uint32 mPhysicsDynamicActors{};
+            Uint32 mNavMeshPolygons{};
+        };
+
+        FWorldResourceSummary CollectWorldResourceSummary(const Engine::UWorld& World) {
+            FWorldResourceSummary Summary{};
+
+            if (const Engine::ULevel* Level{World.GetPersistentLevel()}) {
+                for (const auto& Actor : Level->GetActors()) {
+                    if (Actor == nullptr || Actor->IsPendingDestroy()) {
+                        continue;
+                    }
+
+                    for (const auto& Component : Actor->GetComponents()) {
+                        if (const auto* Landscape{CoreUObject::Cast<Engine::ULandscapeComponent>(Component.get())}) {
+                            ++Summary.mLandscapeComponents;
+                            if (const PhysicsRuntime::UBodySetup* BodySetup{Landscape->GetBodySetup()}; BodySetup != nullptr && BodySetup->HasCookedHeightField()) {
+                                ++Summary.mLandscapeCookedComponents;
+                            }
+                            if (const Asset::UStaticMesh* Mesh{Landscape->GetStaticMesh()}) {
+                                Summary.mLandscapeGpuBytes += Mesh->GetResourceBytes();
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (const PhysicsRuntime::FPhysicsScene* PhysicsScene{World.GetPhysicsScene()}) {
+                if (const physx::PxScene* Scene{PhysicsScene->GetScene()}) {
+                    Summary.mPhysicsStaticActors = Scene->getNbActors(physx::PxActorTypeFlag::eRIGID_STATIC);
+                    Summary.mPhysicsDynamicActors = Scene->getNbActors(physx::PxActorTypeFlag::eRIGID_DYNAMIC);
+                }
+            }
+
+            Summary.mNavMeshPolygons = World.GetNavMesh().GetPolygonCount();
+
+            return Summary;
+        }
     }
 
     /**
@@ -539,6 +592,7 @@ namespace Engine {
         }
 
         const Core::FString ScenePath{std::exchange(World->mPendingScenePath, Core::FString{})};
+        const Core::FString PlayerStartTag{std::exchange(World->mPendingPlayerStartTag, Core::FString{})};
         Asset::FAssetManager* Assets{World->GetAssets()};
         const auto Path{Assets != nullptr ? Assets->ResolvePath(Core::FilePath::FromUtf8(ScenePath), Error) : std::filesystem::path{}};
 
@@ -552,10 +606,13 @@ namespace Engine {
 
         const bool Paused{World->GetPlayState() == Engine::EWorldPlayState::Paused};
         const bool Current{mCurrentWorld == Source};
+        const auto TransitionStart{std::chrono::steady_clock::now()};
 
         mUpdating = true;
 
+        const auto LoadStart{std::chrono::steady_clock::now()};
         auto Context{Engine::FSceneSerializer::Load(Path, Error, Assets, World->GetWorldType())};
+        const double LoadMs{std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - LoadStart).count()};
 
         mUpdating = false;
 
@@ -567,13 +624,13 @@ namespace Engine {
             return false;
         }
 
-        if (RequireActiveCamera && Context->GetWorld()->GetActiveCamera() == nullptr) {
-            Error = "Scene transition requires an active camera in the destination scene";
+        const FWorldResourceSummary PreviousSummary{CollectWorldResourceSummary(*World)};
+        const Uint32 HeightFieldsBefore{mPhysicsRuntime.GetPhysics() != nullptr ? mPhysicsRuntime.GetPhysics()->getNbHeightFields() : 0u};
 
-            return false;
-        }
-
+        PhysicsRuntime::UBodySetup::ResetHeightFieldCreateStats();
+        const auto AttachStart{std::chrono::steady_clock::now()};
         const Engine::FWorldHandle Handle{RegisterWorld(std::move(Context))};
+        const double AttachMs{std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - AttachStart).count()};
 
         if (!Handle.IsValid()) {
             Error = "Could not attach the destination scene";
@@ -588,6 +645,8 @@ namespace Engine {
             return false;
         }
 
+        const Uint32 HeightFieldsAfterDestroy{mPhysicsRuntime.GetPhysics() != nullptr ? mPhysicsRuntime.GetPhysics()->getNbHeightFields() : 0u};
+
         Replacement = Handle;
 
         if (Current) {
@@ -595,17 +654,61 @@ namespace Engine {
         }
 
         Engine::UWorld* NextWorld{GetWorld(Handle)};
+        NextWorld->mSpawnPlayerStartTag = PlayerStartTag;
+        const Engine::ARecastNavMesh* RecastNavMesh{NextWorld->GetRecastNavMesh()};
+        const bool NavMeshBakedBeforeBeginPlay{RecastNavMesh != nullptr && RecastNavMesh->GetNavMesh().IsValid()};
 
         mUpdating = true;
 
-        const bool Started{!mShutdownRequested && NextWorld->BeginPlay() && NextWorld->GetPlayState() == Engine::EWorldPlayState::Playing && (!RequireActiveCamera || NextWorld->GetActiveCamera() != nullptr) && !mShutdownRequested};
+        const auto BeginPlayStart{std::chrono::steady_clock::now()};
+        const bool Begun{!mShutdownRequested && NextWorld->BeginPlay() && NextWorld->GetPlayState() == Engine::EWorldPlayState::Playing && !mShutdownRequested};
+        const double BeginPlayMs{std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - BeginPlayStart).count()};
+        const PhysicsRuntime::UBodySetup::FHeightFieldCreateStats HeightFieldStats{PhysicsRuntime::UBodySetup::GetHeightFieldCreateStats()};
+        const bool HasCamera{!RequireActiveCamera || NextWorld->GetActiveCamera() != nullptr};
+        const bool Started{Begun && HasCamera};
 
         mUpdating = false;
 
         if (!Started) {
-            Error = "The destination scene could not start";
-        } else if (Paused) {
-            NextWorld->SetPaused(true);
+            Error = Begun && !HasCamera ? "Scene transition requires an active camera in the destination scene" : "The destination scene could not start";
+        } else {
+            if (Paused) {
+                NextWorld->SetPaused(true);
+            }
+
+            const double TotalMs{std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - TransitionStart).count()};
+            const FWorldResourceSummary NextSummary{CollectWorldResourceSummary(*NextWorld)};
+            const Uint32 HeightFieldsAfterBeginPlay{mPhysicsRuntime.GetPhysics() != nullptr ? mPhysicsRuntime.GetPhysics()->getNbHeightFields() : 0u};
+
+            mPreviousTransitionMetrics = mLastTransitionMetrics;
+            mLastTransitionMetrics = {};
+            mLastTransitionMetrics.mValid = true;
+            mLastTransitionMetrics.mSequence = mPreviousTransitionMetrics.mSequence + 1;
+            mLastTransitionMetrics.mScenePath = ScenePath;
+            mLastTransitionMetrics.mTotalMs = TotalMs;
+            mLastTransitionMetrics.mLoadMs = LoadMs;
+            mLastTransitionMetrics.mAttachMs = AttachMs;
+            mLastTransitionMetrics.mBeginPlayMs = BeginPlayMs;
+            mLastTransitionMetrics.mHeightFieldMs = HeightFieldStats.mCookedMs + HeightFieldStats.mRuntimeCookedMs;
+            mLastTransitionMetrics.mHeightFieldCookedCount = HeightFieldStats.mCookedCount;
+            mLastTransitionMetrics.mHeightFieldRuntimeCookCount = HeightFieldStats.mRuntimeCookedCount;
+            mLastTransitionMetrics.mNavMeshMs = NextWorld->GetLastNavMeshBeginPlayMs();
+            mLastTransitionMetrics.mNavMeshPolygons = NextSummary.mNavMeshPolygons;
+            mLastTransitionMetrics.mNavMeshBaked = NavMeshBakedBeforeBeginPlay;
+
+            MACAW_LOG(LogEngine, Log,
+                "Level transition completed -> '{}' (PlayerStartTag='{}') in {:.2f} ms (Load={:.2f} ms, Attach={:.2f} ms [PhysX HF={:.2f} ms, cooked={}, runtimeCook={}], BeginPlay={:.2f} ms [NavPolys={}, {}]) | Prev[Landscape={} (cooked={}, {} B), PxStatic={}, PxDynamic={}, PxHeightFields={}, NavPolys={}] -> AfterDestroy[PxHeightFields={}] -> Next[Landscape={} (cooked={}, {} B), PxStatic={}, PxDynamic={}, PxHeightFields={}, NavPolys={}]",
+                ScenePath, PlayerStartTag,
+                TotalMs, LoadMs, AttachMs,
+                mLastTransitionMetrics.mHeightFieldMs, HeightFieldStats.mCookedCount, HeightFieldStats.mRuntimeCookedCount,
+                BeginPlayMs, NextSummary.mNavMeshPolygons, NavMeshBakedBeforeBeginPlay ? "Baked" : "Rebuild",
+                PreviousSummary.mLandscapeComponents, PreviousSummary.mLandscapeCookedComponents, PreviousSummary.mLandscapeGpuBytes,
+                PreviousSummary.mPhysicsStaticActors, PreviousSummary.mPhysicsDynamicActors,
+                HeightFieldsBefore, PreviousSummary.mNavMeshPolygons,
+                HeightFieldsAfterDestroy,
+                NextSummary.mLandscapeComponents, NextSummary.mLandscapeCookedComponents, NextSummary.mLandscapeGpuBytes,
+                NextSummary.mPhysicsStaticActors, NextSummary.mPhysicsDynamicActors,
+                HeightFieldsAfterBeginPlay, NextSummary.mNavMeshPolygons);
         }
 
         return true;

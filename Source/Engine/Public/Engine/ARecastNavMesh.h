@@ -177,6 +177,19 @@ namespace Engine {
          */
         bool SetTileSize(Uint32 TileSize);
 
+        /**
+         * @brief 길찾기 한 번이 방문할 수 있는 노드 수를 반환합니다.
+         * @return 0이면 폴리곤 수에 맞춥니다.
+         */
+        Uint32 GetMaxSearchNodes() const;
+
+        /**
+         * @brief 길찾기 한 번이 방문할 수 있는 노드 수를 설정합니다.
+         * @param[in] MaxSearchNodes 0이면 폴리곤 수에 맞추고, 아니면 그 값으로 제한합니다. 다음에 빌드할 때부터 적용됩니다.
+         * @return 항상 true입니다.
+         */
+        bool SetMaxSearchNodes(Uint32 MaxSearchNodes);
+
     private:
         /**
          * @brief 빌드한 내비메시이며 Serialize에서 직접 저장합니다.
@@ -229,6 +242,12 @@ namespace Engine {
          */
         UPROPERTY(Edit, Serialize, Category = "Navigation Build", Getter = GetTileSize, Setter = SetTileSize)
         Uint32 mTileSize{};
+
+        /**
+         * @brief 길찾기 한 번이 방문할 수 있는 노드 수이며, 0이면 폴리곤 수에 맞춥니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Navigation Query", Getter = GetMaxSearchNodes, Setter = SetMaxSearchNodes)
+        Uint32 mMaxSearchNodes{};
     };
 
 }

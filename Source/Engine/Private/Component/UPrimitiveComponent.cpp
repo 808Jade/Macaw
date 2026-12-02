@@ -544,6 +544,13 @@ namespace Engine {
     }
 
     /**
+     * @brief 파생 컴포넌트가 물리 상태를 직접 연결하거나 해제할 때 사용하는 바디 인스턴스 참조를 반환합니다.
+     */
+    PhysicsRuntime::FBodyInstance& Engine::UPrimitiveComponent::GetMutableBodyInstance() {
+        return mBodyInstance;
+    }
+
+    /**
      * @brief 바디 인스턴스 설정을 바꾸고 물리 상태를 다시 만듭니다.
      */
     bool Engine::UPrimitiveComponent::SetBodyInstance(const PhysicsRuntime::FBodyInstance& BodyInstance) {

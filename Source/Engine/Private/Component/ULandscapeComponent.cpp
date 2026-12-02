@@ -9,6 +9,7 @@
 #include "Asset/FHeightmap.h"
 #include "Asset/FLandscapeMeshBuilder.h"
 #include "Asset/LandscapeDataAccess.h"
+#include "Asset/UHeightFieldAsset.h"
 #include "Asset/UMaterial.h"
 #include "Asset/UStaticMesh.h"
 #include "Core/Base/ErrorHandler.h"
@@ -164,6 +165,7 @@ namespace Engine {
             Data.mForcedLODCheckerboard = Landscape->GetForcedLODCheckerboard();
             Data.mFreezeLOD = Landscape->GetFreezeLOD();
             Data.mStitchEdges = Landscape->GetStitchEdges();
+            Data.mMorphLOD = Landscape->GetMorphLOD();
 
             // 지형 머티리얼을 지정하지 않았으면 스플랫 레이어를 섞는 SplatBasic 기본 머티리얼로 그립니다.
             if (Proxy.mMaterial == nullptr) {
@@ -225,6 +227,19 @@ namespace Engine {
         const Asset::FMeshData& Data{Mesh->GetMeshData()};
         mLandscapeBodySetup->SetTriangleMesh(Data.GetPositions(), Data.GetIndices());
 
+        // 컴포넌트 로컬 원점은 지형의 첫 정점이므로, 첫 샘플은 SectionBase × CellSize에 놓습니다.
+        const float Spacing{Landscape->GetCellSize().GetBase()};
+        const FVector Origin{Spacing * static_cast<float>(mSectionBaseX), Spacing * static_cast<float>(mSectionBaseY), 0.0f};
+
+        // 사전 쿠킹된 하이트필드 에셋이 있고 현재 지형 구성과 일치하면 즉석 쿠킹 없이 바이너리를 바로 연결합니다.
+        if (const Asset::UHeightFieldAsset* CookedAsset{Landscape->GetCookedHeightField()}) {
+            if (const std::span<const Uint8> CookedBytes{CookedAsset->FindComponentData(mSectionBaseX, mSectionBaseY)}; !CookedBytes.empty()) {
+                mLandscapeBodySetup->SetCookedHeightField(Core::TArray<Uint8>{CookedBytes.begin(), CookedBytes.end()}, Landscape->GetCellSize(), Landscape->GetMaxHeight(), Origin);
+
+                return true;
+            }
+        }
+
         // 높이 필드는 렌더 메시와 같은 규칙(LandscapeDataAccess)으로 이 컴포넌트 범위의 (ComponentSizeQuads + 1)² 샘플을 읽습니다.
         const Uint32 SizeVerts{Landscape->GetComponentSizeQuads() + 1};
         Core::TArray<std::uint16_t> Heights{};
@@ -236,9 +251,6 @@ namespace Engine {
             }
         }
 
-        // 컴포넌트 로컬 원점은 지형의 첫 정점이므로, 첫 샘플은 SectionBase × CellSize에 놓습니다.
-        const float Spacing{Landscape->GetCellSize().GetBase()};
-        const FVector Origin{Spacing * static_cast<float>(mSectionBaseX), Spacing * static_cast<float>(mSectionBaseY), 0.0f};
         mLandscapeBodySetup->SetHeightField(SizeVerts, SizeVerts, std::move(Heights), Landscape->GetCellSize(), Landscape->GetMaxHeight(), Origin);
 
         return true;

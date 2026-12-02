@@ -1,6 +1,6 @@
 /**
  * @file FWorldHit.h
- * @brief 월드 광선 질의로 찾은 액터, 컴포넌트와 충돌 위치 및 거리입니다.
+ * @brief 월드 광선 질의의 충돌 결과입니다.
  * @ingroup Engine
  */
 
@@ -10,6 +10,8 @@
 #include "Core/ReflectionMacros.h"
 #include "CoreUObject/TObjectRef.h"
 #include "Core/Math/FVector.h"
+
+#include <optional>
 
 namespace Engine {
 
@@ -41,6 +43,11 @@ namespace Engine {
          * @brief 광선상의 충돌 거리입니다.
          */
         Core::FLength mDistance{};
+
+        /**
+         * @brief 질의에서 계산한 월드 좌표계의 표면 법선입니다.
+         */
+        std::optional<FVector> mNormal{};
     };
 
 }

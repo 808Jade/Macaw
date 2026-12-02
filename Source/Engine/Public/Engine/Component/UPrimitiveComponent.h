@@ -439,6 +439,11 @@ namespace Engine {
     protected:
 
         /**
+         * @brief 파생 컴포넌트가 물리 상태를 직접 연결하거나 해제할 때 사용하는 바디 인스턴스 참조를 반환합니다.
+         */
+        PhysicsRuntime::FBodyInstance& GetMutableBodyInstance();
+
+        /**
          * @brief 바디 셋업의 형상으로 월드 물리 장면에 바디를 만듭니다.
          * @note 바디를 여러 개 만드는 하위 클래스는 재정의하고, 바디 하나로 충분할 때 이 구현을 호출합니다.
          */

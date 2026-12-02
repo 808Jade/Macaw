@@ -23,6 +23,7 @@
 #include "ALandscape.generated.h"
 
 namespace Asset {
+    class UHeightFieldAsset;
     class UMaterial;
     class UTexture2D;
 }
@@ -196,6 +197,34 @@ namespace Engine {
         bool SetLandscapeMaterialPath(const Core::FString& Path);
 
         /**
+         * @brief 사전 쿠킹된 PhysX 하이트필드 에셋의 콘텐츠 경로를 반환합니다.
+         * @return UTF-8 경로이며, 지정하지 않았으면 비어 있습니다.
+         */
+        const Core::FString& GetCookedHeightFieldPath() const;
+
+        /**
+         * @brief 사전 쿠킹된 PhysX 하이트필드 에셋 경로를 바꾸고 컴포넌트 물리 셋업을 갱신합니다.
+         * @param Path 콘텐츠 폴더 기준의 HeightField 에셋(.masset) 경로이며, 비우면 즉석 쿠킹으로 되돌립니다.
+         * @return 반영하면 true입니다.
+         */
+        bool SetCookedHeightFieldPath(const Core::FString& Path);
+
+        /**
+         * @brief 현재 지형 구성과 일치하는 사전 쿠킹 하이트필드 에셋을 로드해 반환합니다.
+         * @return 경로가 비었거나 로드 실패 또는 지형 격자 구성이 다르면 nullptr입니다.
+         */
+        const Asset::UHeightFieldAsset* GetCookedHeightField() const;
+
+        /**
+         * @brief 현재 지형의 모든 컴포넌트를 PhysX 하이트필드 바이너리로 오프라인 쿠킹해 에셋으로 저장하고 연결합니다.
+         * @param AssetPath 저장할 Content 기준 .masset 경로입니다.
+         * @param Error 실패 원인을 기록할 출력 문자열입니다.
+         * @param OutCookedBytes 성공 시 총 쿠킹 바이트 수를 받으며 필요 없으면 nullptr입니다.
+         * @return 저장과 컴포넌트 연결까지 성공하면 true입니다.
+         */
+        bool CookHeightFieldAsset(const Core::FString& AssetPath, Core::FString& Error, std::size_t* OutCookedBytes = nullptr);
+
+        /**
          * @brief LOD 0으로 그리는 최소 화면 크기를 반환합니다.
          * @return 화면 크기이며, 컴포넌트 경계 구 반지름을 화면 높이의 절반에 대한 비율로 나타낸 값입니다.
          */
@@ -291,6 +320,21 @@ namespace Engine {
          * @return 항상 true입니다.
          */
         bool SetStitchEdges(bool StitchEdges);
+
+        /**
+         * @brief LOD가 바뀔 때 정점을 다음 LOD 위치로 옮겨 이어 주는지 반환합니다.
+         * @return LOD 모핑을 쓰면 true입니다.
+         */
+        bool GetMorphLOD() const;
+
+        /**
+         * @brief LOD가 바뀔 때 정점을 다음 LOD 위치로 옮겨 이어 줄지 바꿉니다.
+         * @details 켜면 실수 LOD의 소수부만큼 다음 LOD에 없는 정점을 다음 LOD 표면 위로 미리 옮겨, 인덱스 구간이 바뀌는 순간 모양이 튀지 않습니다.
+         *          끄면 정수 LOD로만 그려 popping before/after를 비교할 수 있습니다.
+         * @param MorphLOD LOD 모핑을 쓰려면 true입니다.
+         * @return 항상 true입니다.
+         */
+        bool SetMorphLOD(bool MorphLOD);
 
         /**
          * @brief 지형 컴포넌트가 메시를 만들 때 사용하는 하이트맵을 반환하며, 아직 읽지 않았으면 읽습니다.
@@ -652,6 +696,12 @@ namespace Engine {
         Core::FString mLandscapeMaterialPath{};
 
         /**
+         * @brief 사전 쿠킹된 PhysX 하이트필드 바이너리 에셋의 콘텐츠 경로입니다.
+         */
+        UPROPERTY(Edit, Serialize, Category = "Landscape", Name = "CookedHeightField", Meta = (AssetType = "HeightField", EmptyLabel = "None (Runtime Cook)"), Getter = GetCookedHeightFieldPath, Setter = SetCookedHeightFieldPath)
+        Core::FString mCookedHeightFieldPath{};
+
+        /**
          * @brief LOD 0으로 그리는 최소 화면 크기입니다. 언리얼 LOD0ScreenSize와 같은 기본값 0.5입니다.
          */
         UPROPERTY(Edit, Serialize, Category = "LOD", Getter = GetLOD0ScreenSize, Setter = SetLOD0ScreenSize)
@@ -692,6 +742,12 @@ namespace Engine {
          */
         UPROPERTY(Edit, Category = "LOD", Getter = GetStitchEdges, Setter = SetStitchEdges)
         bool mStitchEdges{true};
+
+        /**
+         * @brief LOD가 바뀔 때 정점을 다음 LOD 위치로 옮겨 이어 줄지 나타냅니다. popping 비교용 디버그 설정이라 저장하지 않으며 항상 켜진 상태로 시작합니다.
+         */
+        UPROPERTY(Edit, Category = "LOD", Getter = GetMorphLOD, Setter = SetMorphLOD)
+        bool mMorphLOD{true};
 
         /**
          * @brief 스플랫 맵(네 레이어 가중치 RGBA) 텍스처의 콘텐츠 경로입니다.
