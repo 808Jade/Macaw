@@ -19,6 +19,7 @@
 #include "Engine/AActor.h"
 #include "Engine/Component/USkeletalMeshComponent.h"
 #include "Engine/EWorldType.h"
+#include "Engine/Navigation/FNavPath.h"
 #include "Engine/ULevel.h"
 #include "Engine/UWorld.h"
 
@@ -50,6 +51,16 @@ namespace Engine {
         constexpr float WalkSpeed{0.8f};
         constexpr float MinHeadingTime{2.0f};
         constexpr float MaxHeadingTime{5.0f};
+
+        /** @brief 내비메시 목적지를 고르는 거리 범위(m), 경로점 도착 판정 반지름(m), 경로를 못 구했을 때 다시 고르기까지의 대기(초)입니다. */
+        constexpr float MinDestinationDistance{3.0f};
+        constexpr float MaxDestinationDistance{8.0f};
+        constexpr float ArriveRadius{0.2f};
+        constexpr float RepathDelay{0.5f};
+
+        /** @brief 한 번에 시도하는 목적지 후보 수와, 이만큼 연달아 경로를 못 구하면 무작위 걷기로 대신하는 횟수입니다. */
+        constexpr Uint32 DestinationAttempts{4};
+        constexpr Uint32 MaxPickFailures{6};
 
         /** @brief 먹고 난 뒤 다시 먹기 전까지의 대기(초)입니다. */
         constexpr float EatCooldownTime{1.5f};
@@ -127,6 +138,11 @@ namespace Engine {
         mCanGraze = false;
         mReady = true;
         mEatCooldown = 0.0f;
+        mPath.clear();
+        mPathIndex = 0;
+        mRepathTimer = 0.0f;
+        mUseFallback = false;
+        mPickFailures = 0;
         PickHeading();
 
         // 메시 컴포넌트의 BeginPlay가 자기 Animation을 재생할 수 있으므로, Walk는 첫 Tick에서 시작해 순서와 무관하게 덮어씁니다.
@@ -227,23 +243,28 @@ namespace Engine {
         Engine::AActor* Owner{GetOwner()};
 
         mEatCooldown = std::max(mEatCooldown - DeltaTime, 0.0f);
-        mHeadingTimer -= DeltaTime;
 
-        if (mHeadingTimer <= 0.0f) {
-            PickHeading();
+        const FVector Location{Owner->GetActorLocation()};
+        FVector Next{Location};
+
+        // 이동할 곳이 없으면(목적지를 못 골랐으면) 제자리에서 방향만 반영합니다.
+        if (!StepAlongPath(Location, DeltaTime, Next)) {
+            ApplyPose(Location);
+
+            return;
         }
 
-        const float Radians{mHeadingDegrees * std::numbers::pi_v<float> / 180.0f};
-        const FVector Location{Owner->GetActorLocation()};
-        FVector Next{Location.x + std::cos(Radians) * WalkSpeed * DeltaTime, Location.y + std::sin(Radians) * WalkSpeed * DeltaTime, Location.z};
         float Height{};
         Engine::ALandscape* Landscape{FindLandscapeAt(Next, Height)};
 
-        // 어느 지형 위도 아니면 제자리에서 방향만 바꿉니다.
+        // 어느 지형 위도 아니면 경로를 버리고 제자리에서 방향만 바꿉니다.
         if (Landscape == nullptr) {
             std::uniform_real_distribution<float> Turn{120.0f, 240.0f};
             mHeadingDegrees += Turn(mRandom);
             mHeadingTimer = MinHeadingTime;
+            mPath.clear();
+            mPathIndex = 0;
+            mRepathTimer = 0.0f;
             ApplyPose(Location);
 
             return;
@@ -275,6 +296,129 @@ namespace Engine {
 
             BeginEat();
         }
+    }
+
+    /**
+     * @brief 이번 Tick에 이동할 다음 위치(XY)를 정하고 진행 방향을 갱신합니다.
+     */
+    bool Engine::UGrazingComponent::StepAlongPath(const FVector& Location, float DeltaTime, FVector& OutNext) {
+        OutNext = Location;
+
+        if (mUseFallback) {
+            mHeadingTimer -= DeltaTime;
+
+            if (mHeadingTimer <= 0.0f) {
+                PickHeading();
+            }
+
+            const float Radians{mHeadingDegrees * std::numbers::pi_v<float> / 180.0f};
+            OutNext.x += std::cos(Radians) * WalkSpeed * DeltaTime;
+            OutNext.y += std::sin(Radians) * WalkSpeed * DeltaTime;
+
+            return true;
+        }
+
+        mRepathTimer -= DeltaTime;
+
+        // 경로점에 닿으면 다음 점으로 넘기고, 경로를 다 걸으면 비웁니다.
+        while (mPathIndex < mPath.size()) {
+            const FVector& Point{mPath[mPathIndex]};
+
+            if (std::hypot(Point.x - Location.x, Point.y - Location.y) > ArriveRadius) {
+                break;
+            }
+
+            ++mPathIndex;
+        }
+
+        if (mPathIndex >= mPath.size()) {
+            mPath.clear();
+            mPathIndex = 0;
+
+            if (mRepathTimer > 0.0f || !PickDestination(Location)) {
+                if (mRepathTimer <= 0.0f) {
+                    mRepathTimer = RepathDelay;
+                }
+
+                return false;
+            }
+        }
+
+        const FVector& Target{mPath[mPathIndex]};
+        const float DX{Target.x - Location.x};
+        const float DY{Target.y - Location.y};
+        const float Distance{std::hypot(DX, DY)};
+
+        if (!(Distance > 0.0f)) {
+            return false;
+        }
+
+        const float Step{std::min(WalkSpeed * DeltaTime, Distance)};
+        mHeadingDegrees = std::atan2(DY, DX) * 180.0f / std::numbers::pi_v<float>;
+        OutNext.x += DX / Distance * Step;
+        OutNext.y += DY / Distance * Step;
+
+        return true;
+    }
+
+    /**
+     * @brief 현재 위치 주변에서 무작위 목적지를 골라 내비메시 경로를 구합니다.
+     */
+    bool Engine::UGrazingComponent::PickDestination(const FVector& Location) {
+        Engine::UWorld* World{GetWorld()};
+
+        if (World == nullptr) {
+            return false;
+        }
+
+        std::uniform_real_distribution<float> Angle{0.0f, 2.0f * std::numbers::pi_v<float>};
+        std::uniform_real_distribution<float> Distance{MinDestinationDistance, MaxDestinationDistance};
+
+        // 길찾기는 발 위치를 받으므로 액터 원점이 아니라 지형 표면 높이를 넣습니다.
+        float StartHeight{Location.z - mFootOffset};
+        FindLandscapeAt(Location, StartHeight);
+        const FVector Start{Location.x, Location.y, StartHeight};
+
+        for (Uint32 Attempt{}; Attempt < DestinationAttempts; ++Attempt) {
+            const float Theta{Angle(mRandom)};
+            const float Length{Distance(mRandom)};
+            FVector End{Location.x + std::cos(Theta) * Length, Location.y + std::sin(Theta) * Length, 0.0f};
+            float EndHeight{};
+
+            // 목적지 아래에 지형이 없으면 후보로 쓰지 않습니다.
+            if (FindLandscapeAt(End, EndHeight) == nullptr) {
+                continue;
+            }
+
+            End.z = EndHeight;
+            Engine::FNavPath Path{World->FindPath(Start, End)};
+
+            if (Path.mStatus == Engine::ENavPathStatus::NoNavMesh) {
+                // ANavMeshBoundsVolume이 없거나 빌드에 실패했으므로 무작위 방향 걷기로 대신합니다.
+                Core::ErrorHandler::Report("Grazing", "Navigation mesh is unavailable. Falling back to random walking.", Core::ErrorHandler::EErrorLevel::Warning);
+                mUseFallback = true;
+                PickHeading();
+
+                return false;
+            }
+
+            if ((Path.mStatus == Engine::ENavPathStatus::Complete || Path.mStatus == Engine::ENavPathStatus::Partial) && Path.mPoints.size() >= 2) {
+                mPath = std::move(Path.mPoints);
+                mPathIndex = 1; // 첫 점은 출발점입니다.
+                mPickFailures = 0;
+
+                return true;
+            }
+        }
+
+        // 계속 경로를 못 구하면(볼륨 밖에 서 있거나 출발점이 내비메시에 붙지 않는 경우) 멈춰 있지 않도록 무작위 걷기로 대신합니다.
+        if (++mPickFailures >= MaxPickFailures) {
+            Core::ErrorHandler::Report("Grazing", "Cannot find a navigation path repeatedly. Check that the sheep stands inside an ANavMeshBoundsVolume. Falling back to random walking.", Core::ErrorHandler::EErrorLevel::Warning);
+            mUseFallback = true;
+            PickHeading();
+        }
+
+        return false;
     }
 
     /**
