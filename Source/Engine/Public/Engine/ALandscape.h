@@ -293,6 +293,21 @@ namespace Engine {
         bool SetStitchEdges(bool StitchEdges);
 
         /**
+         * @brief LOD가 바뀔 때 정점을 다음 LOD 위치로 옮겨 이어 주는지 반환합니다.
+         * @return LOD 모핑을 쓰면 true입니다.
+         */
+        bool GetMorphLOD() const;
+
+        /**
+         * @brief LOD가 바뀔 때 정점을 다음 LOD 위치로 옮겨 이어 줄지 바꿉니다.
+         * @details 켜면 실수 LOD의 소수부만큼 다음 LOD에 없는 정점을 다음 LOD 표면 위로 미리 옮겨, 인덱스 구간이 바뀌는 순간 모양이 튀지 않습니다.
+         *          끄면 정수 LOD로만 그려 popping before/after를 비교할 수 있습니다.
+         * @param MorphLOD LOD 모핑을 쓰려면 true입니다.
+         * @return 항상 true입니다.
+         */
+        bool SetMorphLOD(bool MorphLOD);
+
+        /**
          * @brief 지형 컴포넌트가 메시를 만들 때 사용하는 하이트맵을 반환하며, 아직 읽지 않았으면 읽습니다.
          * @return 하이트맵의 비소유 주소이며, 경로가 비었거나 읽을 수 없으면 nullptr입니다.
          */
@@ -692,6 +707,12 @@ namespace Engine {
          */
         UPROPERTY(Edit, Category = "LOD", Getter = GetStitchEdges, Setter = SetStitchEdges)
         bool mStitchEdges{true};
+
+        /**
+         * @brief LOD가 바뀔 때 정점을 다음 LOD 위치로 옮겨 이어 줄지 나타냅니다. popping 비교용 디버그 설정이라 저장하지 않으며 항상 켜진 상태로 시작합니다.
+         */
+        UPROPERTY(Edit, Category = "LOD", Getter = GetMorphLOD, Setter = SetMorphLOD)
+        bool mMorphLOD{true};
 
         /**
          * @brief 스플랫 맵(네 레이어 가중치 RGBA) 텍스처의 콘텐츠 경로입니다.

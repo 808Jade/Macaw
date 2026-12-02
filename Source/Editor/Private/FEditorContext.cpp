@@ -36,6 +36,7 @@
 #include "Engine/ALevelSequenceActor.h"
 #include "Editor/FNewLandscapeSettings.h"
 #include "Engine/Component/UCameraComponent.h"
+#include "Engine/Component/ULandscapeComponent.h"
 #include "Engine/EPrimitiveType.h"
 #include "Engine/Component/UActorComponent.h"
 #include "Engine/Component/USceneComponent.h"
@@ -2130,9 +2131,15 @@ namespace Editor {
 
     /**
      * @brief 선택 컴포넌트 또는 선택 액터들의 루트 변환 대상을 수집합니다.
+     * @details LandscapeComponent가 선택되면 빈 배열을 반환해 기즈모를 숨기고 이동을 막습니다.
      */
     Core::TArray<CoreUObject::TObjectRef<Engine::USceneComponent>> Editor::FEditorContext::GetTransformTargets() const {
         if (auto* Component{CoreUObject::Cast<Engine::USceneComponent>(GetSelectedObject())}; Component != nullptr) {
+            // LandscapeComponent는 SectionBase로 정해진 격자 위치에 고정되어야 하므로 기즈모 대상에서 뺍니다.
+            if (CoreUObject::Cast<Engine::ULandscapeComponent>(Component) != nullptr) {
+                return {};
+            }
+
             return {CoreUObject::MakeObjectRef(Component)};
         }
 
