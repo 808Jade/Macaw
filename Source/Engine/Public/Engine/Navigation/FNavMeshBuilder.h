@@ -14,7 +14,7 @@
 namespace Engine {
 
     /**
-     * @brief 형상을 타일 하나의 내비메시로 빌드합니다.
+     * @brief 형상을 정사각형 타일로 나눠 내비메시를 빌드합니다.
      * @ingroup Engine
      */
     class FNavMeshBuilder {

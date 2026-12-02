@@ -17,6 +17,8 @@
 #include "Engine/FWorldHandle.h"
 #include "Engine/Tick/FTickTaskManager.h"
 #include "Engine/FWindField.h"
+#include "Core/Math/FBox.h"
+#include "Engine/Navigation/FNavGeometry.h"
 #include "Engine/Navigation/FNavMesh.h"
 
 #include <utility>
@@ -44,6 +46,8 @@ namespace Engine {
 
     class ULevel;
     class AActor;
+    class ARecastNavMesh;
+    class UNavModifierComponent;
     class UEngine;
     class FWorldContext;
     class FLuaRuntime;
@@ -441,6 +445,7 @@ namespace Engine {
         /**
          * @brief 현재 고정 형상으로 내비메시 영역 볼륨 안쪽의 내비메시를 빌드합니다.
          * @details 영속 레벨에 ANavMeshBoundsVolume이 없으면 빌드하지 않고 실패합니다.
+         * 결과는 ARecastNavMesh 액터가 보관하며, 액터가 없으면 만듭니다.
          * @param[out] Error 실패한 이유입니다.
          * @param[out] TriangleCount 수집한 삼각형 수를 받으며 필요 없으면 nullptr입니다.
          * @return 성공하면 true입니다. 실패하면 기존 내비메시를 유지합니다.
@@ -460,6 +465,13 @@ namespace Engine {
         const Engine::FNavMesh& GetNavMesh() const;
 
         /**
+         * @brief 마지막 BeginPlay에서 내비메시 복원 또는 폴백 빌드에 걸린 시간(ms)을 반환합니다.
+         */
+        double GetLastNavMeshBeginPlayMs() const {
+            return mLastNavMeshBeginPlayMs;
+        }
+
+        /**
          * @brief 두 발 위치 사이의 경로를 구하며, 내비메시가 없으면 먼저 빌드합니다.
          * @param[in] Start 출발 발 위치입니다.
          * @param[in] End 도착 발 위치입니다.
@@ -467,6 +479,57 @@ namespace Engine {
          * @note 자동 빌드가 실패하면 다시 시도하지 않고 NoNavMesh를 반환합니다.
          */
         Engine::FNavPath FindPath(const FVector& Start, const FVector& End);
+
+        /**
+         * @brief 내비메시를 막는 영역을 월드의 목록에 등록합니다.
+         * @param[in] Modifier 등록할 컴포넌트이며, UNavModifierComponent가 월드에 등록될 때 호출합니다.
+         * @details 실행을 시작하기 전에 등록한 것은 구운 내비메시에 반영돼 있다고 보고, 실행 중에 등록한 것은 가만히 있게 된 뒤 반영합니다.
+         */
+        void RegisterNavModifier(Engine::UNavModifierComponent* Modifier);
+
+        /**
+         * @brief 내비메시를 막는 영역을 목록에서 빼고, 반영돼 있던 자리를 다시 만들 타일로 표시합니다.
+         * @param[in] Modifier 뺄 컴포넌트입니다. 목록에 없으면 아무 일도 하지 않습니다.
+         */
+        void UnregisterNavModifier(Engine::UNavModifierComponent* Modifier);
+
+        /**
+         * @brief 내비 수정자 하나가 내비메시에 어떻게 반영돼 있는지 보여 주는 진단 정보입니다.
+         */
+        struct FNavModifierStatus {
+            /**
+             * @brief 지금 수정자의 월드 경계입니다.
+             */
+            FBox mCurrent{};
+
+            /**
+             * @brief 내비메시에 반영돼 있는 월드 경계이며, mHasApplied가 true일 때만 유효합니다.
+             */
+            FBox mApplied{};
+
+            /**
+             * @brief 경계가 바뀌지 않고 지난 게임 시간(초)입니다.
+             */
+            float mStillSeconds{};
+
+            /**
+             * @brief 아직 다시 만들지 못한 타일 수입니다.
+             */
+            Uint32 mPendingTiles{};
+
+            /**
+             * @brief 내비메시에 반영된 적이 있는지 나타냅니다.
+             */
+            bool mHasApplied{};
+        };
+
+        /**
+         * @brief 등록된 내비 수정자의 반영 상태를 조회합니다.
+         * @param[in] Modifier 조회할 컴포넌트입니다.
+         * @param[out] Status 조회한 상태를 받습니다.
+         * @return 등록된 수정자이면 true, 아니면 false입니다.
+         */
+        bool GetNavModifierStatus(const Engine::UNavModifierComponent* Modifier, FNavModifierStatus& Status) const;
 
         /**
          * @brief 종속 객체를 역순으로 정리하고 여러 번 호출해도 안전한 종료 상태로 만듭니다.
@@ -561,6 +624,12 @@ namespace Engine {
         bool CanBeginActor() const;
 
         /**
+         * @brief 움직인 내비 수정자를 찾아 가만히 있게 된 것의 영향이 닿는 타일을 다시 만듭니다.
+         * @param[in] DeltaSeconds 이번 프레임의 게임 시간(초)입니다.
+         */
+        void UpdateNavModifiers(float DeltaSeconds);
+
+        /**
          * @brief 시간과 실행 상태를 검증하고 일반 그룹 또는 일시정지 Tick을 실행합니다.
          * @param[in] DeltaTime 진행할 유한한 0 이상의 초 단위 시간입니다.
          * @param[in] EditorTick 객체별 편집 Tick 설정을 검사하고 게임 시간은 유지할지 지정합니다.
@@ -581,12 +650,6 @@ namespace Engine {
          * @return 소속이 일치하는 액터의 비소유 주소이며 없으면 nullptr입니다.
          */
         Engine::AActor* ResolveActor(CoreUObject::TObjectRef<Engine::AActor> Handle) const;
-
-        /**
-         * @brief 영속 레벨에서 ARecastNavMesh를 찾고, 없으면 기본 액터를 생성해 추가합니다.
-         * @return 찾거나 생성한 ARecastNavMesh의 비소유 주소이며, 생성할 수 없으면 nullptr입니다.
-         */
-        Engine::ARecastNavMesh* FindOrSpawnRecastNavMesh();
 
     private:
 
@@ -689,11 +752,6 @@ namespace Engine {
         Engine::FWindField mWindField{};
 
         /**
-         * @brief 이 월드의 형상으로 빌드한 내비메시입니다. 저장하거나 복제하지 않습니다.
-         */
-        Engine::FNavMesh mNavMesh{};
-
-        /**
          * @brief 자동 빌드가 실패해 FindPath에서 다시 시도하지 않는 상태입니다.
          */
         bool mNavMeshBuildFailed{};
@@ -702,6 +760,56 @@ namespace Engine {
          * @brief 현재 내비메시에서 탐색 한도 경고를 이미 남겼는지 나타냅니다.
          */
         bool mNavMeshSearchLimitWarned{};
+
+        /**
+         * @brief 등록된 내비 수정자 하나의 추적 상태입니다.
+         */
+        struct FNavModifierState {
+            /**
+             * @brief 등록한 컴포넌트의 비소유 주소이며, 등록을 해제할 때 목록에서 뺍니다.
+             */
+            Engine::UNavModifierComponent* mComponent{};
+
+            /**
+             * @brief 마지막 프레임에 본 상자입니다.
+             */
+            Engine::FNavBlockerBox mSeen{};
+
+            /**
+             * @brief 내비메시에 반영돼 있는 상자입니다.
+             */
+            Engine::FNavBlockerBox mApplied{};
+
+            /**
+             * @brief mSeen이 바뀌지 않고 지난 게임 시간(초)입니다.
+             */
+            float mStillSeconds{};
+
+            /**
+             * @brief 내비메시에 반영된 적이 있어 mApplied가 유효한지 나타냅니다.
+             */
+            bool mHasApplied{};
+        };
+
+        /**
+         * @brief 월드에 등록된 내비 수정자입니다.
+         */
+        Core::TArray<FNavModifierState> mNavModifiers{};
+
+        /**
+         * @brief 내비메시를 다시 만들어야 하는 월드 영역이며, 타일 목록으로 바꾼 뒤 비웁니다.
+         */
+        Core::TArray<FBox> mNavDirtyRegions{};
+
+        /**
+         * @brief 다시 만들 타일 격자 좌표이며, 한 프레임에 일부씩 처리합니다.
+         */
+        Core::TArray<std::pair<int, int>> mNavDirtyTiles{};
+
+        /**
+         * @brief 타일 재빌드 준비에 실패해 더 시도하지 않는 상태입니다.
+         */
+        bool mNavModifierRebuildFailed{};
 
         /**
          * @brief 아직 고정 스텝으로 진행하지 않은 물리 시간(초)입니다.
@@ -757,6 +865,11 @@ namespace Engine {
          * @brief 콜백과 지연 삭제를 마친 뒤 처리할 월드 종료 요청입니다.
          */
         bool mShutdownRequested{};
+
+        /**
+         * @brief 마지막 BeginPlay에서 내비메시 복원 또는 빌드에 걸린 시간(ms)입니다.
+         */
+        double mLastNavMeshBeginPlayMs{};
 
         /**
          * @brief 월드 리소스를 정리하며 새 등록을 거부하는 상태입니다.

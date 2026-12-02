@@ -11,6 +11,7 @@
 #include "Engine/APlayerStart.h"
 #include "Engine/Component/UActorComponent.h"
 #include "Engine/Component/UBillboardTextComponent.h"
+#include "Engine/Component/UNavModifierComponent.h"
 #include "Engine/Component/UCameraComponent.h"
 #include "Engine/Component/UCapsuleComponent.h"
 #include "Engine/Component/UPrimitiveComponent.h"
@@ -641,6 +642,30 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
         }
 
         return std::make_tuple(Points, Core::FString{GetNavPathStatusName(Path.mStatus)});
+    };
+    // 액터의 내비 수정자가 내비메시에 어떻게 반영돼 있는지 표로 돌려줍니다. 수정자가 없으면 nil입니다.
+    World["GetNavModifierStatus"] = [this](const FActorRef& Ref, sol::this_state State) -> sol::optional<sol::table> {
+        for (const auto& Component : Ref.Resolve().GetComponents()) {
+            const auto* Modifier{CoreUObject::Cast<Engine::UNavModifierComponent>(Component.get())};
+            Engine::UWorld::FNavModifierStatus Status{};
+
+            if (Modifier == nullptr || !mWorld.GetNavModifierStatus(Modifier, Status)) {
+                continue;
+            }
+
+            sol::table Result = sol::state_view{State}.create_table();
+            Result["CurrentMin"] = Status.mCurrent.mMinimum;
+            Result["CurrentMax"] = Status.mCurrent.mMaximum;
+            Result["HasApplied"] = Status.mHasApplied;
+            Result["AppliedMin"] = Status.mApplied.mMinimum;
+            Result["AppliedMax"] = Status.mApplied.mMaximum;
+            Result["StillSeconds"] = Status.mStillSeconds;
+            Result["PendingTiles"] = Status.mPendingTiles;
+
+            return Result;
+        }
+
+        return sol::nullopt;
     };
     World["RaycastLandscape"] = [this](const FVector& Origin, const FVector& Direction, float MaxDistance, const sol::optional<FActorRef>& Ignored) {
         return mWorld.RaycastLandscape(FRay{Origin, Direction}, Core::FLength::FromBase(MaxDistance), Ignored ? &Ignored->Resolve() : nullptr);

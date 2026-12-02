@@ -235,6 +235,7 @@ namespace Engine {
             double mHeightFieldMs{};
             Uint32 mHeightFieldCookedCount{};
             Uint32 mHeightFieldRuntimeCookCount{};
+            double mNavMeshMs{};
             Uint32 mNavMeshPolygons{};
             bool mNavMeshBaked{};
         };

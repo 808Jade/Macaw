@@ -31,6 +31,8 @@
 #include "Core/Math.h"
 #include "Engine/Component/UPrimitiveComponent.h"
 #include "Engine/Collision/FHitResult.h"
+#include "Engine/ARecastNavMesh.h"
+#include "Engine/Component/UNavModifierComponent.h"
 #include "Engine/AStaticMeshActor.h"
 #include "Engine/ULevel.h"
 #include "Engine/FWorldHit.h"
@@ -43,6 +45,9 @@
 #include "Engine/Navigation/FNavGeometryCollector.h"
 #include "Engine/Navigation/FNavMeshBuildSettings.h"
 #include "Engine/Navigation/FNavMeshBuilder.h"
+#include "Engine/Navigation/FNavTileBuilder.h"
+
+#include <chrono>
 #include "Engine/EPrimitiveType.h"
 #include "CoreUObject/Reflection/Cast.h"
 #include "CoreUObject/Reflection/NewObject.h"
@@ -714,29 +719,6 @@ namespace Engine {
     }
 
     /**
-     * @brief 영속 레벨에서 ARecastNavMesh를 찾고, 없으면 기본 액터를 생성해 추가합니다.
-     */
-    Engine::ARecastNavMesh* Engine::UWorld::FindOrSpawnRecastNavMesh() {
-        if (Engine::ARecastNavMesh* Existing{GetRecastNavMesh()}) {
-            return Existing;
-        }
-
-        if (mPersistentLevel == nullptr || !CanAddActor()) {
-            return nullptr;
-        }
-
-        auto Recast{CoreUObject::NewObject<Engine::ARecastNavMesh>()};
-        if (Recast == nullptr || !Recast->InitializeDefaultComponents()) {
-            return nullptr;
-        }
-
-        Recast->SetName("RecastNavMesh-Default");
-
-        const CoreUObject::TObjectRef<Engine::AActor> Handle{CoreUObject::MakeObjectRef(Recast)};
-        return mPersistentLevel->AddActor(std::move(Recast)) ? CoreUObject::Cast<Engine::ARecastNavMesh>(ResolveActor(Handle)) : nullptr;
-    }
-
-    /**
      * @brief 현재 고정 형상으로 내비메시를 빌드합니다.
      */
     bool Engine::UWorld::BuildNavMesh(Core::FString& Error, std::size_t* TriangleCount) {
@@ -755,35 +737,57 @@ namespace Engine {
             return false;
         }
 
-        Engine::ARecastNavMesh* Recast{FindOrSpawnRecastNavMesh()};
-        if (Recast != nullptr) {
-            if (!Engine::FNavMeshBuilder::Build(Geometry, Recast->GetBuildSettings(), Recast->GetMutableNavMesh(), Error)) {
-                return false;
-            }
+        // 에이전트 크기와 복셀 정밀도는 레벨의 내비메시 액터가 정합니다. 아직 없으면 기본값으로 굽고 그 값으로 액터를 만듭니다.
+        Engine::ARecastNavMesh* Owner{GetRecastNavMesh()};
+        Engine::FNavMesh NavMesh{};
 
-            mNavMesh.Reset();
-            return true;
+        if (!Engine::FNavMeshBuilder::Build(Geometry, Owner != nullptr ? Owner->GetBuildSettings() : Engine::FNavMeshBuildSettings{}, NavMesh, Error)) {
+            return false;
         }
 
-        return Engine::FNavMeshBuilder::Build(Geometry, Engine::FNavMeshBuildSettings{}, mNavMesh, Error);
+        // 실패한 빌드가 빈 액터를 남기지 않게 성공한 뒤에 만듭니다.
+        if (Owner == nullptr) {
+            Owner = CoreUObject::Cast<Engine::ARecastNavMesh>(SpawnActor(Engine::ARecastNavMesh::StaticClass()));
+        }
+
+        if (Owner == nullptr) {
+            Error = "Cannot create the navigation mesh actor";
+
+            return false;
+        }
+
+        Owner->SetNavMesh(std::move(NavMesh));
+
+        // 새로 구운 내비메시는 지금 수정자의 자리를 이미 막고 있으므로 다시 만들 것이 없습니다.
+        for (FNavModifierState& State : mNavModifiers) {
+            State.mSeen = State.mComponent->GetBlockerBox();
+            State.mApplied = State.mSeen;
+            State.mStillSeconds = 0.0f;
+            State.mHasApplied = true;
+        }
+
+        mNavDirtyRegions.clear();
+        mNavDirtyTiles.clear();
+        mNavModifierRebuildFailed = false;
+
+        return true;
     }
 
     /**
      * @brief 월드의 내비메시를 반환합니다.
      */
     const Engine::FNavMesh& Engine::UWorld::GetNavMesh() const {
-        if (const Engine::ARecastNavMesh* Recast{GetRecastNavMesh()}) {
-            return Recast->GetNavMesh();
-        }
+        static const Engine::FNavMesh Empty{};
+        const Engine::ARecastNavMesh* Owner{GetRecastNavMesh()};
 
-        return mNavMesh;
+        return Owner != nullptr ? Owner->GetNavMesh() : Empty;
     }
 
     /**
      * @brief 두 발 위치 사이의 경로를 구합니다.
      */
     Engine::FNavPath Engine::UWorld::FindPath(const FVector& Start, const FVector& End) {
-        // 구워진 내비메시가 없으면 처음 물을 때 1회 빌드합니다.
+        // 실행 월드는 복제하거나 불러온 직후라 내비메시가 없으므로 처음 물을 때 만듭니다.
         if (!GetNavMesh().IsValid() && !mNavMeshBuildFailed) {
             Core::FString Error{};
 
@@ -795,16 +799,184 @@ namespace Engine {
             }
         }
 
-        const Engine::FNavMesh& ActiveNavMesh{GetNavMesh()};
-        Engine::FNavPath Path{ActiveNavMesh.FindPath(Start, End)};
+        const Engine::FNavMesh& NavMesh{GetNavMesh()};
+        Engine::FNavPath Path{NavMesh.FindPath(Start, End)};
 
         // 추종 스크립트가 반복해서 묻기 때문에 내비메시마다 한 번만 알립니다.
         if (Path.mSearchLimitReached && !mNavMeshSearchLimitWarned) {
             mNavMeshSearchLimitWarned = true;
-            MACAW_LOG(LogWorld, Warning, "A path was cut short by the navigation search limit ({} polygons).", ActiveNavMesh.GetPolygonCount());
+            MACAW_LOG(LogWorld, Warning, "A path was cut short by the navigation search limit ({} polygons).", NavMesh.GetPolygonCount());
         }
 
         return Path;
+    }
+
+    namespace {
+
+        /**
+         * @brief 움직이던 수정자가 이 시간(초) 동안 제자리에 있으면 새 위치를 내비메시에 반영합니다.
+         * @details 떨어지거나 끌려가는 동안 매 프레임 다시 만들지 않고, 멈춘 자리를 한 번만 반영하기 위한 값입니다.
+         */
+        constexpr float NavModifierSettleSeconds{0.5f};
+
+        /**
+         * @brief 한 프레임에 다시 만드는 타일 수의 상한입니다.
+         * @details 전체 빌드 시간을 타일 수로 나누면 Debug에서 타일당 약 14ms였습니다. 넓은 영역이 바뀌어도 프레임이 한꺼번에 멎지 않도록 나눕니다.
+         */
+        constexpr std::size_t NavTileRebuildsPerTick{4};
+
+    }
+
+    /**
+     * @brief 내비메시를 막는 영역을 월드의 목록에 등록합니다.
+     */
+    void Engine::UWorld::RegisterNavModifier(Engine::UNavModifierComponent* Modifier) {
+        if (Modifier == nullptr || std::ranges::any_of(mNavModifiers, [Modifier](const FNavModifierState& State) { return State.mComponent == Modifier; })) {
+            return;
+        }
+
+        FNavModifierState State{};
+        State.mComponent = Modifier;
+        State.mSeen = Modifier->GetBlockerBox();
+        State.mApplied = State.mSeen;
+        // 실행 전에 있던 수정자는 구울 때 반영됐고, 실행 중에 생긴 것은 아직 반영되지 않았습니다.
+        State.mHasApplied = mPlayState == Engine::EWorldPlayState::Stopped;
+        mNavModifiers.push_back(State);
+    }
+
+    /**
+     * @brief 내비메시를 막는 영역을 목록에서 빼고, 반영돼 있던 자리를 다시 만들 타일로 표시합니다.
+     */
+    void Engine::UWorld::UnregisterNavModifier(Engine::UNavModifierComponent* Modifier) {
+        const auto Found{std::ranges::find_if(mNavModifiers, [Modifier](const FNavModifierState& State) { return State.mComponent == Modifier; })};
+
+        if (Found == mNavModifiers.end()) {
+            return;
+        }
+
+        if (Found->mHasApplied) {
+            mNavDirtyRegions.push_back(Found->mApplied.GetBounds());
+        }
+
+        mNavModifiers.erase(Found);
+    }
+
+    /**
+     * @brief 등록된 내비 수정자의 반영 상태를 조회합니다.
+     */
+    bool Engine::UWorld::GetNavModifierStatus(const Engine::UNavModifierComponent* Modifier, FNavModifierStatus& Status) const {
+        const auto Found{std::ranges::find_if(mNavModifiers, [Modifier](const FNavModifierState& State) { return State.mComponent == Modifier; })};
+
+        if (Found == mNavModifiers.end()) {
+            return false;
+        }
+
+        Status.mCurrent = Found->mComponent->GetBlockerBox().GetBounds();
+        Status.mApplied = Found->mApplied.GetBounds();
+        Status.mStillSeconds = Found->mStillSeconds;
+        Status.mPendingTiles = static_cast<Uint32>(mNavDirtyTiles.size());
+        Status.mHasApplied = Found->mHasApplied;
+
+        return true;
+    }
+
+    /**
+     * @brief 움직인 내비 수정자를 찾아 가만히 있게 된 것의 영향이 닿는 타일을 다시 만듭니다.
+     */
+    void Engine::UWorld::UpdateNavModifiers(float DeltaSeconds) {
+        for (FNavModifierState& State : mNavModifiers) {
+            const Engine::FNavBlockerBox Current{State.mComponent->GetBlockerBox()};
+
+            if (!(Current == State.mSeen)) {
+                State.mSeen = Current;
+                State.mStillSeconds = 0.0f;
+            } else {
+                State.mStillSeconds += DeltaSeconds;
+            }
+
+            if (State.mStillSeconds < NavModifierSettleSeconds || (State.mHasApplied && Current == State.mApplied)) {
+                continue;
+            }
+
+            // 있던 자리는 다시 걸을 수 있게 되고, 새 자리는 막히므로 둘 다 다시 만듭니다.
+            if (State.mHasApplied) {
+                mNavDirtyRegions.push_back(State.mApplied.GetBounds());
+            }
+
+            mNavDirtyRegions.push_back(Current.GetBounds());
+            State.mApplied = Current;
+            State.mHasApplied = true;
+        }
+
+        if (mNavDirtyRegions.empty() && mNavDirtyTiles.empty()) {
+            return;
+        }
+
+        Engine::ARecastNavMesh* Owner{GetRecastNavMesh()};
+
+        // 구운 내비메시가 없으면 고칠 것이 없습니다. 나중에 빌드하면 현재 수정자를 반영해 굽습니다.
+        if (Owner == nullptr || !Owner->GetNavMesh().IsValid()) {
+            mNavDirtyRegions.clear();
+            mNavDirtyTiles.clear();
+
+            return;
+        }
+
+        Core::FString Error{};
+
+        if (!mNavDirtyRegions.empty() && Owner->GetTileBuilder() == nullptr && !mNavModifierRebuildFailed) {
+            // 구운 내비메시와 같은 형상과 설정이어야 타일이 맞물리므로, 격자가 같은지 확인합니다.
+            std::unique_ptr<Engine::FNavTileBuilder> Created{Engine::FNavTileBuilder::Create(Engine::FNavGeometryCollector::Collect(*this), Owner->GetNavMesh().GetBuildSettings(), Error)};
+
+            if (Created != nullptr && !Created->MatchesGrid(Owner->GetNavMesh())) {
+                Error = "The geometry no longer matches the navigation mesh grid; build the navigation mesh again";
+                Created.reset();
+            }
+
+            if (Created == nullptr) {
+                mNavModifierRebuildFailed = true;
+                MACAW_LOG(LogWorld, Warning, "Cannot update the navigation mesh for modifiers: {}", Error);
+            } else {
+                Owner->SetTileBuilder(std::move(Created));
+            }
+        }
+
+        Engine::FNavTileBuilder* Builder{Owner->GetTileBuilder()};
+
+        if (Builder == nullptr) {
+            mNavDirtyRegions.clear();
+            mNavDirtyTiles.clear();
+
+            return;
+        }
+
+        for (const FBox& Region : mNavDirtyRegions) {
+            Builder->CollectTiles(Region, mNavDirtyTiles);
+        }
+
+        mNavDirtyRegions.clear();
+
+        // 반영된 수정자 전체가 막는 영역입니다. 아직 움직이는 중인 것은 반영된 자리를 그대로 막습니다.
+        Core::TArray<Engine::FNavBlockerBox> Blockers{};
+
+        for (const FNavModifierState& State : mNavModifiers) {
+            if (State.mHasApplied) {
+                Blockers.push_back(State.mApplied);
+            }
+        }
+
+        const std::size_t Count{std::min(NavTileRebuildsPerTick, mNavDirtyTiles.size())};
+
+        for (std::size_t Index{}; Index < Count; ++Index) {
+            const auto [TileX, TileZ] = mNavDirtyTiles[Index];
+            Engine::FNavTileData Tile{};
+
+            if (!Builder->BuildTile(TileX, TileZ, Blockers, Tile, Error) || !Owner->GetMutableNavMesh().ReplaceTile(TileX, TileZ, std::move(Tile), Error)) {
+                MACAW_LOG(LogWorld, Warning, "Cannot rebuild navigation tile ({}, {}): {}", TileX, TileZ, Error);
+            }
+        }
+
+        mNavDirtyTiles.erase(mNavDirtyTiles.begin(), mNavDirtyTiles.begin() + static_cast<std::ptrdiff_t>(Count));
     }
 
     /**
@@ -822,8 +994,7 @@ namespace Engine {
         EndPlay();
         DestroyPhysicsScene();
 
-        // 월드가 종료되면 소유한 내비메시와 탐색 작업 공간을 즉시 해제합니다.
-        mNavMesh = Engine::FNavMesh{};
+        // 내비메시는 ARecastNavMesh 액터가 소유하므로 아래에서 레벨을 정리할 때 함께 해제됩니다.
         mNavMeshBuildFailed = false;
         mNavMeshSearchLimitWarned = false;
 
@@ -902,15 +1073,27 @@ namespace Engine {
         mTime = {};
         mTickCount = 0;
 
-        // 구워진 ARecastNavMesh 데이터는 유지하고, 비액터 폴백 내비메시만 초기화합니다.
-        mNavMesh.Reset();
+        // 저장하거나 복제해 온 내비메시는 그대로 씁니다. 빌드 실패 표시와 경고만 새로 시작합니다.
         mNavMeshBuildFailed = false;
         mNavMeshSearchLimitWarned = false;
+
+        // 지금 있는 수정자의 자리가 구운 내비메시에 들어 있다고 보고, 여기서부터 달라진 것만 다시 만듭니다.
+        for (FNavModifierState& State : mNavModifiers) {
+            State.mSeen = State.mComponent->GetBlockerBox();
+            State.mApplied = State.mSeen;
+            State.mStillSeconds = 0.0f;
+            State.mHasApplied = true;
+        }
+
+        mNavDirtyRegions.clear();
+        mNavDirtyTiles.clear();
+        mNavModifierRebuildFailed = false;
 
         // 액터의 BeginPlay에서 강체를 다룰 수 있도록 물리 장면을 먼저 만듭니다. 실패하면 물리 없이 진행합니다.
         CreatePhysicsScene();
 
         // ARecastNavMesh에 구워진 내비메시가 이미 복원되어 있으면 재빌드하지 않고 바로 사용합니다.
+        const auto NavStart{std::chrono::steady_clock::now()};
         if (const Engine::ARecastNavMesh* Recast{GetRecastNavMesh()}; Recast != nullptr && Recast->GetNavMesh().IsValid()) {
             MACAW_LOG(LogWorld, Log, "Restored baked navigation mesh from '{}' with {} polygons (no rebuild).", Recast->GetName(), Recast->GetNavMesh().GetPolygonCount());
         } else {
@@ -937,6 +1120,7 @@ namespace Engine {
                 }
             }
         }
+        mLastNavMeshBeginPlayMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - NavStart).count();
 
         // 액터의 BeginPlay에서 게임 모드를 조회할 수 있도록 먼저 연결하거나 기본 게임 모드를 만듭니다.
         mAuthGameMode = {};
@@ -1242,6 +1426,11 @@ namespace Engine {
         mTickTaskManager.RunTickGroup(Engine::ETickingGroup::PostUpdateWork);
         mTickTaskManager.RunTickGroup(Engine::ETickingGroup::LastDemotable);
         mTickTaskManager.EndFrame();
+
+        // 스크립트가 이번 프레임의 경로를 모두 구한 뒤에 타일을 바꿔야 경로를 구하는 도중에 내비메시가 바뀌지 않습니다.
+        if (!EditorTick && !mEndPlayRequested && !mShutdownRequested) {
+            UpdateNavModifiers(DeltaTime.GetBase());
+        }
 
         if (!EditorTick && mLuaRuntime != nullptr) {
             mLuaRuntime->ClearFrameInput();

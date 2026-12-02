@@ -101,6 +101,7 @@ namespace Editor {
         const Editor::FEditorViewportClient* ViewportClient{mViewport->GetClient()};
         mGameClient.SetDepthOfFieldShowFlag(ViewportClient->GetShowFlags().mDepthOfField);
         mGameClient.SetPhysicsBodiesView(ViewportClient->GetViewMode() == Engine::EViewMode::PhysicsBodies, ViewportClient->GetLineThickness());
+        mGameClient.SetNavMeshView(mContext->IsNavMeshShown(), ViewportClient->GetLineThickness());
 
         Engine::UWorld* Source{mContext->GetWorld()};
         Core::TArray<std::pair<const CoreUObject::UObject*, CoreUObject::TObjectRef<CoreUObject::UObject>>> Originals{{Source, CoreUObject::MakeObjectRef(Source)}, {Source->GetPersistentLevel(), CoreUObject::MakeObjectRef(Source->GetPersistentLevel())}};
@@ -309,6 +310,8 @@ namespace Editor {
             const Editor::FEditorViewportClient* ViewportClient{mViewport->GetClient()};
             mGameClient.SetDepthOfFieldShowFlag(ViewportClient->GetShowFlags().mDepthOfField);
             mGameClient.SetPhysicsBodiesView(ViewportClient->GetViewMode() == Engine::EViewMode::PhysicsBodies, ViewportClient->GetLineThickness());
+            // navmesh show·hide를 PIE 중에도 바로 따라가도록 매 프레임 맞춥니다.
+            mGameClient.SetNavMeshView(mContext->IsNavMeshShown(), ViewportClient->GetLineThickness());
         }
 
         Engine::FWorldHandle Replacement{};
@@ -341,12 +344,12 @@ namespace Editor {
                 const Core::FString HeightFieldMode{Metrics.mHeightFieldRuntimeCookCount > 0 ? "Runtime Cook" : Metrics.mHeightFieldCookedCount > 0 ? "Cooked" : "None"};
                 const Core::FString NavMode{Metrics.mNavMeshPolygons > 0 ? (Metrics.mNavMeshBaked ? "Baked" : "Rebuild") : "None"};
                 mContext->AddLog(std::format(
-                    "[Transition #{}] {} | Total={:.2f} ms (Load={:.2f} ms, Attach={:.2f} ms, BeginPlay={:.2f} ms) | PhysX HF={:.2f} ms ({}: {}/{}) | NavMesh={} ({})",
+                    "[Transition #{}] {} | Total={:.2f} ms (Load={:.2f} ms, Attach={:.2f} ms, BeginPlay={:.2f} ms) | PhysX HF={:.2f} ms ({}: {}/{}) | NavMesh={:.2f} ms ({} polys, {})",
                     Metrics.mSequence, Metrics.mScenePath,
                     Metrics.mTotalMs, Metrics.mLoadMs, Metrics.mAttachMs, Metrics.mBeginPlayMs,
                     Metrics.mHeightFieldMs, HeightFieldMode,
                     Metrics.mHeightFieldCookedCount, Metrics.mHeightFieldCookedCount + Metrics.mHeightFieldRuntimeCookCount,
-                    Metrics.mNavMeshPolygons, NavMode));
+                    Metrics.mNavMeshMs, Metrics.mNavMeshPolygons, NavMode));
             }
         }
 
