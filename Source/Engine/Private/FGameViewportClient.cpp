@@ -149,6 +149,9 @@ namespace Engine {
 
             mNavMeshGeometry.Draw(Overlay, mNavMeshLineThickness);
             Family.mEditorElements = &Overlay;
+            // 에디터 요소를 연결하면 렌더러가 조명과 안개 아이콘도 함께 그립니다. 시연에서는 내비메시 오버레이만 보이게 끕니다.
+            Family.mShowFlags.mLightIcons = false;
+            Family.mShowFlags.mFogIcons = false;
         }
 
         Renderer->BeginRenderingViewFamily(Family);

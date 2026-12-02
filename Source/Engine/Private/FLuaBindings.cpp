@@ -670,6 +670,9 @@ void FLuaRuntime::RegisterBindings(sol::state_view Lua) {
     World["RaycastLandscape"] = [this](const FVector& Origin, const FVector& Direction, float MaxDistance, const sol::optional<FActorRef>& Ignored) {
         return mWorld.RaycastLandscape(FRay{Origin, Direction}, Core::FLength::FromBase(MaxDistance), Ignored ? &Ignored->Resolve() : nullptr);
     };
+    World["RaycastCollision"] = [this](const FVector& Origin, const FVector& Direction, float MaxDistance, const sol::optional<FActorRef>& Ignored) {
+        return mWorld.RaycastCollision(FRay{Origin, Direction}, Core::FLength::FromBase(MaxDistance), Ignored ? &Ignored->Resolve() : nullptr);
+    };
     World["SetActiveCamera"] = [this](const FActorRef& Ref) {
         auto* Camera{static_cast<Engine::UCameraComponent*>(FindComponent(Ref.Resolve(), Engine::UCameraComponent::StaticClass()))};
         return Camera != nullptr && mWorld.SetActiveCamera(Camera);
