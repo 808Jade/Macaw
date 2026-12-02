@@ -305,6 +305,7 @@ UShader* UShader::GetSplatBasic() {
 
 /**
  * @brief 내장 SplatExtended 셰이더 객체를 반환합니다.
+ * @todo 시간 부족으로 미완성이며 현재는 SplatBasic과 같은 결과를 냅니다. 눈 처리와 젖음 처리를 구현해야 합니다. 머티리얼 에디터의 Builtin Shader 목록에서는 숨겨 두었습니다.
  */
 UShader* UShader::GetSplatExtended() {
     auto& Shader{GetBuiltinShaders().mSplatExtended};

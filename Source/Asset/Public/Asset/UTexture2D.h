@@ -221,6 +221,40 @@ namespace Asset {
          */
         std::size_t GetResourceBytes() const;
 
+        /**
+         * @brief 4바이트 픽셀(RGBA8, BGRA8) 텍스처의 밉 체인을 CPU에 복사하고 이후 영역 갱신을 허용합니다.
+         * @details 이후 GPU 리소스는 IMMUTABLE이 아니라 DEFAULT로 만들어지며 초기 데이터도 이 밉 체인에서 옵니다. 이미 만든 GPU 리소스는 해제하므로 다시 만들어야 합니다.
+         * @return 편집 가능 상태가 되었으면 true이며, 지원하지 않는 형식이거나 외부 리소스이면 false입니다.
+         */
+        bool EnableCpuEditing();
+
+        /**
+         * @brief CPU 편집이 켜져 있는지 반환합니다.
+         */
+        bool IsCpuEditable() const;
+
+        /**
+         * @brief 편집 가능한 0단계 밉의 픽셀 바이트를 반환합니다. 한 행은 SizeX × 4바이트이며 채널 순서는 텍스처 형식을 따릅니다.
+         * @return 편집이 꺼져 있으면 nullptr입니다.
+         */
+        Uint8* GetEditablePixels();
+
+        /**
+         * @brief 편집 가능한 0단계 밉의 픽셀 바이트를 읽기 전용으로 반환합니다.
+         * @return 편집이 꺼져 있으면 nullptr입니다.
+         */
+        const Uint8* GetEditablePixels() const;
+
+        /**
+         * @brief 0단계 밉에서 고친 사각형을 아래 밉 단계에 다시 계산하고, GPU 리소스가 있으면 모든 밉의 해당 영역만 올립니다.
+         * @param[in] X 고친 영역의 왼쪽 픽셀입니다.
+         * @param[in] Y 고친 영역의 위쪽 픽셀입니다.
+         * @param[in] Width 고친 영역의 가로 픽셀 수입니다.
+         * @param[in] Height 고친 영역의 세로 픽셀 수입니다.
+         * @return 영역이 유효하고 편집이 켜져 있으면 true입니다.
+         */
+        bool CommitRegion(Uint32 X, Uint32 Y, Uint32 Width, Uint32 Height);
+
     private:
         /**
          * @brief DirectX 이미지에서 지원 형식의 픽셀과 DDS 데이터를 구성합니다.
@@ -335,6 +369,16 @@ namespace Asset {
          * @brief 밉 레벨과 형식을 유지하기 위해 보존한 DDS 이미지 바이트입니다.
          */
         Core::TArray<Uint8> mDDSData{};
+
+        /**
+         * @brief CPU 편집용 밉 체인입니다. 인덱스가 밉 단계이며 한 행은 해당 단계 가로 × 4바이트입니다.
+         */
+        Core::TArray<Core::TArray<Uint8>> mEditableMips{};
+
+        /**
+         * @brief 영역 갱신을 위해 CPU 밉 체인을 보관하는지 나타냅니다.
+         */
+        bool mCpuEditable{};
 
         /**
          * @brief 픽셀을 sRGB 색 공간으로 해석하는지 나타냅니다.
