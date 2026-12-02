@@ -12,6 +12,7 @@
 #include "Core/Log/Log.h"
 
 #include <PxPhysicsAPI.h>
+#include <chrono>
 #include <cstring>
 #include <limits>
 #include <memory>
@@ -24,6 +25,8 @@ namespace PhysicsRuntime {
      */
     namespace {
         DEFINE_LOG_CATEGORY_STATIC(LogPhysics, Log, All);
+
+        PhysicsRuntime::UBodySetup::FHeightFieldCreateStats GHeightFieldCreateStats{};
 
         /**
          * @brief 검증한 지오메트리와 로컬 자세로 강체 전용 형상을 만들어 붙입니다.
@@ -183,6 +186,20 @@ namespace PhysicsRuntime {
     }
 
     /**
+     * @brief 높이 필드 생성 통계 누적값을 0으로 초기화합니다.
+     */
+    void PhysicsRuntime::UBodySetup::ResetHeightFieldCreateStats() {
+        GHeightFieldCreateStats = {};
+    }
+
+    /**
+     * @brief 마지막 초기화 이후 누적된 높이 필드 생성 통계를 반환합니다.
+     */
+    PhysicsRuntime::UBodySetup::FHeightFieldCreateStats PhysicsRuntime::UBodySetup::GetHeightFieldCreateStats() {
+        return GHeightFieldCreateStats;
+    }
+
+    /**
      * @brief 바디 생성에 사용할 충돌 형상 데이터가 있는지 확인합니다.
      */
     bool PhysicsRuntime::UBodySetup::HasCollisionGeometry() const {
@@ -296,6 +313,7 @@ namespace PhysicsRuntime {
             mCookedHeightFieldData.size() <= static_cast<std::size_t>(std::numeric_limits<physx::PxU32>::max()) &&
             Runtime.GetPhysics() != nullptr && Scale.x > 0.0f && Scale.y > 0.0f && Scale.z > 0.0f) {
             // 사전 쿠킹된 바이너리가 있으면 PxCooking을 거치지 않고 스트림에서 바로 역직렬화합니다.
+            const auto Start{std::chrono::steady_clock::now()};
             physx::PxDefaultMemoryInputData Input{
                 const_cast<physx::PxU8*>(mCookedHeightFieldData.data()),
                 static_cast<physx::PxU32>(mCookedHeightFieldData.size())
@@ -305,6 +323,8 @@ namespace PhysicsRuntime {
             };
 
             if (AttachHeightFieldShape(Actor, HeightField.get(), mHeightFieldCellSize, mHeightFieldMaxHeight, mHeightFieldOrigin, Scale, *Material)) {
+                ++GHeightFieldCreateStats.mCookedCount;
+                GHeightFieldCreateStats.mCookedMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - Start).count();
                 return Attached + 1;
             }
 
@@ -314,6 +334,7 @@ namespace PhysicsRuntime {
         if (mHeightFieldCountX >= 2 && mHeightFieldCountY >= 2 &&
             static_cast<Uint64>(mHeightFieldCountX) * mHeightFieldCountY == mHeightFieldHeights.size() &&
             Scale.x > 0.0f && Scale.y > 0.0f && Scale.z > 0.0f) {
+            const auto Start{std::chrono::steady_clock::now()};
             const bool Flat{mHeightFieldMaxHeight.GetBase() == 0.0f};
             Core::TArray<physx::PxHeightFieldSample> Samples{};
             BuildHeightFieldSamples(mHeightFieldHeights, Flat, Samples);
@@ -329,6 +350,8 @@ namespace PhysicsRuntime {
             };
 
             if (AttachHeightFieldShape(Actor, HeightField.get(), mHeightFieldCellSize, mHeightFieldMaxHeight, mHeightFieldOrigin, Scale, *Material)) {
+                ++GHeightFieldCreateStats.mRuntimeCookedCount;
+                GHeightFieldCreateStats.mRuntimeCookedMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - Start).count();
                 return Attached + 1;
             }
 

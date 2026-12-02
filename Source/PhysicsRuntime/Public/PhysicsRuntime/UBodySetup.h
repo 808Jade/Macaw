@@ -265,6 +265,26 @@ namespace PhysicsRuntime {
         bool HasCookedHeightField() const;
 
         /**
+         * @brief 높이 필드 생성 경로별(사전 쿠킹 역직렬화 vs 런타임 쿠킹) 누적 횟수와 소요 시간입니다.
+         */
+        struct FHeightFieldCreateStats {
+            Uint32 mCookedCount{};
+            Uint32 mRuntimeCookedCount{};
+            double mCookedMs{};
+            double mRuntimeCookedMs{};
+        };
+
+        /**
+         * @brief 높이 필드 생성 통계 누적값을 0으로 초기화합니다.
+         */
+        static void ResetHeightFieldCreateStats();
+
+        /**
+         * @brief 마지막 초기화 이후 누적된 높이 필드 생성 통계를 반환합니다.
+         */
+        static FHeightFieldCreateStats GetHeightFieldCreateStats();
+
+        /**
          * @brief 바디 생성에 사용할 충돌 형상 데이터가 있는지 확인합니다.
          * @return 단순 충돌 형상, 삼각형 인덱스 또는 높이 샘플이 있으면 true입니다.
          */

@@ -254,6 +254,13 @@ namespace Editor {
         Engine::FWorldHandle GetWorldHandle() const;
 
         /**
+         * @brief 연결된 엔진의 비소유 주소를 반환합니다.
+         */
+        Engine::UEngine* GetEngine() const {
+            return mEngine;
+        }
+
+        /**
          * @brief 핸들을 검증하여 편집 월드를 조회합니다.
          * @return 편집 월드의 비소유 주소이며 만료되면 nullptr입니다.
          */
@@ -923,6 +930,11 @@ namespace Editor {
          * @details 먼저 선택한 액터가 출발, 나중에 선택한 액터가 도착입니다.
          */
         void FindNavPath();
+
+        /**
+         * @brief 현재 월드의 모든 지형을 PhysX 하이트필드 바이너리 에셋으로 오프라인 쿠킹해 저장하고 연결합니다.
+         */
+        void CookLandscapeHeightFields();
 
         /**
          * @brief PIE 세션이 편집 잠금과 원본·복제 조회 상태를 관리하도록 접근을 허용합니다.

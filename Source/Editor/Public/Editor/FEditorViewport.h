@@ -194,6 +194,11 @@ namespace Editor {
         Core::FString mName{};
 
         /**
+         * @brief 엔진과 전역 편집 상태에 접근할 편집 컨텍스트입니다.
+         */
+        Editor::FEditorContext* mContext{};
+
+        /**
          * @brief 이 뷰포트만의 카메라, 변환 명령과 기즈모 상태를 소유합니다.
          */
         Editor::FEditorViewportClient mClient;
