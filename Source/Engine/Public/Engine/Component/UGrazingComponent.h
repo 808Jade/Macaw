@@ -85,9 +85,26 @@ namespace Engine {
         bool GetHeadLocation(FVector& OutLocation) const;
 
         /**
-         * @brief 걷는 동작을 갱신합니다. 이동·지형 높이 맞춤·방향 전환·풀 감지를 처리합니다.
+         * @brief 걷는 동작을 갱신합니다. 내비메시 경로 이동·지형 높이 맞춤·풀 감지를 처리합니다.
          */
         void TickWander(float DeltaTime);
+
+        /**
+         * @brief 이번 Tick에 이동할 다음 위치(XY)를 정하고 진행 방향을 갱신합니다.
+         * @details 내비메시가 있으면 목적지로 가는 경로를 따라가고, 내비메시를 쓸 수 없으면 무작위 방향으로 걷습니다.
+         * @param[in] Location 현재 액터 위치입니다.
+         * @param[in] DeltaTime 이번 갱신의 초 단위 시간입니다.
+         * @param[out] OutNext 이동할 다음 위치이며 Z는 현재 값입니다.
+         * @return 이동할 위치를 정했으면 true이고, 제자리에 서야 하면 false입니다.
+         */
+        bool StepAlongPath(const FVector& Location, float DeltaTime, FVector& OutNext);
+
+        /**
+         * @brief 현재 위치 주변에서 무작위 목적지를 골라 내비메시 경로를 구합니다.
+         * @param[in] Location 현재 액터 위치입니다.
+         * @return 도착점까지 이어지는 경로를 얻었으면 true입니다.
+         */
+        bool PickDestination(const FVector& Location);
 
         /**
          * @brief 먹는 동작을 갱신합니다. 물어뜯는 시각마다 풀을 흙으로 바꾸고 끝나면 걷기로 돌아갑니다.
@@ -160,6 +177,21 @@ namespace Engine {
 
         /** @brief 다시 먹기 전까지 남은 대기 초입니다. */
         float mEatCooldown{};
+
+        /** @brief 내비메시 경로의 경로점입니다. 첫 점은 출발점입니다. */
+        Core::TArray<FVector> mPath{};
+
+        /** @brief 지금 향하는 경로점의 번호이며 경로 길이 이상이면 경로가 없는 것입니다. */
+        Uint32 mPathIndex{};
+
+        /** @brief 다음 목적지를 다시 고르기까지 남은 초입니다. */
+        float mRepathTimer{};
+
+        /** @brief 목적지 경로를 연달아 구하지 못한 횟수입니다. */
+        Uint32 mPickFailures{};
+
+        /** @brief 내비메시가 없어 무작위 방향 걷기로 대신하는지 나타냅니다. */
+        bool mUseFallback{};
 
         /** @brief 걸을 때 방향 선택과 간격을 정하는 난수 엔진입니다. */
         std::mt19937 mRandom{};
