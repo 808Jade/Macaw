@@ -20,7 +20,7 @@ namespace Engine {
      * @ingroup Engine
      */
     UCLASS()
-    class APlayerStart final : public Engine::AActor {
+    class APlayerStart : public Engine::AActor {
         GENERATED_BODY()
 
     public:
